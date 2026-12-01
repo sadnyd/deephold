@@ -7,7 +7,7 @@ Short, current state only. History lives in git, `CHANGELOG.md` and `docs/phases
 - **Current phase:** 3 — store and find files (Phases 0–2 done, D-016, D-019, D-025)
 - **Status:** Phase 3 PRs #2–#5 merged and live on dev (latest `369343c`); exit tests (Phases 0–2) green ×2 on each merge
 - **Blocked on:** nothing
-- **Next:** confirm a page upload to a sleeping worker reaches `metadata_extracted` → `tests/exit/test_phase_3.py` → T3 review
+- **Next:** [USER] GitHub dev secrets → merge exit test → 3× green → agent part → T3 review
 
 ## Phase 3 checklist (`‖` = parallel)
 
@@ -26,7 +26,9 @@ Live check on dev (2026-12-01, via MCP from an allowlisted writer): `upload_file
 - [x] T2 Soft delete + restore — built and live-checked on dev (D-029: REST `/v1/files` + MCP `delete_file` / `restore_file`, `list_files(include_deleted)`)
 - [ ] T2 MCP `upload_file` (write scope) — built (`api/file_tools.py`; base64, 10 MB cap checked before decoding, D-028), unit-tested; not yet run against Neon/B2
 - [x] T1 Upload web page — `/upload` (`api/upload_page.py`, `api/static/upload/`; AuthKit code + PKCE via CIMD client, server-side code exchange, strict CSP); live: user signed in and uploaded a file
-- [ ] T2 Unit + integration tests; `tests/exit/test_phase_3.py`; exit tests 3× green
+- [ ] [USER] GitHub `dev` environment: `DATABASE_URL`, `B2_KEY_ID`, `B2_APPLICATION_KEY` secrets + `B2_ENDPOINT`, `B2_BUCKET` variables (`docs/runbooks/phase-3-setup.md` §4) — **before** merging the exit test
+- [ ] T2 `tests/exit/test_phase_3.py` (D-031, automated part) — written; samples checked locally; not yet run in CI; exit tests 3× green
+- [ ] Agent part of the exit test via MCP, recorded in `docs/phases/phase-3.md`
 - [ ] T3 Fresh-agent verification + security review (upload auth, presigned URLs, regex input; `/mcp` has no request-body size limit, so a huge `upload_file` call is read into memory before the 10 MB check)
 
 Phases 0–2: done and approved (D-016, D-019, D-025); reports in `docs/phases/`.

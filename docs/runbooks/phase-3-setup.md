@@ -42,3 +42,19 @@ Then open the page, click **Sign in**, and upload one small file. Your WorkOS us
 ## 3. Sample documents
 
 20+ mixed, non-confidential files — list in `docs/PROGRESS.md` (Phase 3 checklist).
+
+## 4. GitHub: values for the Phase 3 exit test (D-031) — before merging it
+
+The exit test uploads to Neon dev and B2 directly from GitHub Actions, so the `dev` environment
+needs the same values the **API** service has on Render (copy them from the Render dashboard →
+`deephold-api-dev` → Environment). Repo → **Settings → Environments → dev**:
+
+| Kind | Name | Value |
+| --- | --- | --- |
+| Secret | `DATABASE_URL` | Neon **dev** branch, pooled connection string |
+| Secret | `B2_KEY_ID` | the API's B2 key id |
+| Secret | `B2_APPLICATION_KEY` | the API's B2 application key |
+| Variable | `B2_ENDPOINT` | e.g. `s3.us-east-005.backblazeb2.com` |
+| Variable | `B2_BUCKET` | `deephold-storage` |
+
+Without them the exit tests are skipped, and the workflow fails on skips by design.
