@@ -15,11 +15,16 @@ The page keeps the token in `sessionStorage` (gone when the tab closes) and rend
 with `textContent` only. A strict Content-Security-Policy allows scripts from this origin only and
 connections to this origin and B2.
 
+The page is the same source as the hosted web app (`web/src/`): this router fills its
+placeholders for this origin, so `/upload` and the Vercel site show the same UI (upload and the
+stored-files list from `GET /v1/files`).
+
 Hosted web app (D-035): the same page, hosted on Vercel at `WEB_APP_URL`, is a second public
 client with its own CIMD at `{WEB_APP_URL}/client-metadata.json` and redirect `{WEB_APP_URL}/`.
 It sends that `redirect_uri` with the code; the pass-through accepts exactly these two clients.
 """
 
+import html
 import logging
 import re
 from collections.abc import Callable
@@ -29,21 +34,21 @@ from urllib.parse import urlsplit
 
 import httpx
 from fastapi import APIRouter
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field
 
 from api.mcp_server import McpConfig
 
 log = logging.getLogger("api.upload_page")
 
-STATIC = Path(__file__).parent / "static" / "upload"
+STATIC = Path(__file__).resolve().parent.parent / "web" / "src"
 TOKEN_TIMEOUT_S = 15.0
 
-CSP = (
+_CSP_BODY = (
     "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; "
-    "connect-src 'self' https://*.backblazeb2.com; form-action 'self'; "
-    "base-uri 'none'; frame-ancestors 'none'"
+    "connect-src 'self' https://*.backblazeb2.com; form-action 'self'; base-uri 'none'"
 )
+CSP = _CSP_BODY + "; frame-ancestors 'none'"  # header; a <meta> CSP cannot set frame-ancestors
 SECURITY_HEADERS = {
     "Content-Security-Policy": CSP,
     "X-Content-Type-Options": "nosniff",
@@ -115,6 +120,24 @@ def client_metadata(config: McpConfig) -> dict[str, Any]:
     }
 
 
+def render_page(config: McpConfig) -> str:
+    """`web/src/index.html` with its placeholders filled for this origin (see web/build.mjs)."""
+    urls = page_urls(config)
+    fill = {
+        "__CSP__": _CSP_BODY,
+        "__API_URL__": "",  # same origin
+        "__CLIENT_ID__": urls["client_id"],
+        "__REDIRECT_URI__": urls["redirect_uri"],
+        "__BASE__": "/upload",
+    }
+    page = (STATIC / "index.html").read_text(encoding="utf-8")
+    for key, value in fill.items():
+        page = page.replace(key, html.escape(value, quote=True))
+    if "__" in page:
+        raise RuntimeError("web/src/index.html has an unfilled placeholder")
+    return page
+
+
 def upload_page_router(
     config: McpConfig,
     auth_metadata: Callable[[], dict[str, Any]],
@@ -123,6 +146,7 @@ def upload_page_router(
 ) -> APIRouter:
     router = APIRouter(include_in_schema=False)
     urls = page_urls(config)
+    page_html = render_page(config)
     # redirect_uri -> client_id for every client allowed to exchange a code here.
     clients = {urls["redirect_uri"]: urls["client_id"]}
     if web is not None:
@@ -132,8 +156,8 @@ def upload_page_router(
         return FileResponse(STATIC / name, media_type=media_type, headers=SECURITY_HEADERS)
 
     @router.get("/upload")
-    def page() -> FileResponse:
-        return static("index.html", "text/html; charset=utf-8")
+    def page() -> HTMLResponse:
+        return HTMLResponse(page_html, headers=SECURITY_HEADERS)
 
     @router.get("/upload/app.js")
     def script() -> FileResponse:

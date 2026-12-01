@@ -1,6 +1,7 @@
 """Upload page: static files with security headers, CIMD document, sign-in config and the
 code → token exchange (no network; fake AuthKit)."""
 
+from html import unescape
 from typing import Any
 
 import httpx
@@ -71,6 +72,20 @@ def test_static_files_have_security_headers(path: str, media: str) -> None:
 def test_page_has_no_inline_script_or_style() -> None:
     html = client().get("/upload").text
     assert "<script>" not in html and "<style" not in html and "onclick" not in html
+
+
+def test_page_is_the_shared_web_app_filled_for_this_origin() -> None:
+    html = client().get("/upload").text
+    assert "__" not in html
+    assert '<meta name="deephold-api" content="">' in html
+    assert f'<meta name="deephold-client-id" content="{BASE}/upload/client-metadata.json">' in html
+    assert f'<meta name="deephold-redirect-uri" content="{BASE}/upload">' in html
+    assert 'src="/upload/app.js"' in html and 'href="/upload/app.css"' in html
+    assert 'id="files-table"' in html  # the stored-files list, same as the hosted app
+    # The <meta> CSP repeats the header's policy minus frame-ancestors (not allowed in <meta>).
+    meta_csp = html.split('http-equiv="Content-Security-Policy" content="')[1].split('"')[0]
+    assert unescape(meta_csp) + "; frame-ancestors 'none'" == CSP
+    assert "frame-ancestors" not in html
 
 
 def test_client_metadata_document() -> None:

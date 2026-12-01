@@ -8,6 +8,7 @@ One section per phase. Newest first.
 - `web/`: static upload + file-browser site for Vercel (AuthKit sign-in as a second CIMD client, fuzzy search, sort, show deleted, paging).
 - `GET /v1/files` (`read` scope): catalog listing or fuzzy name search for the site.
 - `WEB_APP_URL` setting: CORS for that origin only; the token pass-through accepts its redirect.
+- `/upload` on the API now serves the same page (`web/src/`), so it also lists stored files; `api/static/upload` removed.
 
 ## Phase 3 — 2026-12-01 (store and find files)
 

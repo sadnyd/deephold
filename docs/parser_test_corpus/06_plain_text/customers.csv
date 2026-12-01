@@ -1,0 +1,12 @@
+customer_id,name,city,segment,since,annual_revenue_lakh,notes
+C0001,Sunrise Retail,Mumbai,Mid-market,2021-04-15,171,
+C0002,Apex Pharma,Bengaluru,Enterprise,2021-04-15,200,"Prefers ""morning"" slots, no Sundays"
+C0003,BlueLeaf Foods,Delhi,Mid-market,2015-09-15,275,
+C0004,Metro Electronics,Bengaluru,Mid-market,2017-08-15,703,
+C0005,Kaveri Textiles,Delhi,SMB,2024-06-15,793,"Multi-line
+note in a quoted field"
+C0006,Ganga Agro,Mumbai,SMB,2023-07-15,870,
+C0007,Orbit Auto Parts,Delhi,Mid-market,2017-08-15,480,
+C0008,Lotus Home,Chennai,Enterprise,2025-05-15,804,
+C0009,Peak Sports,Delhi,Mid-market,2025-04-15,301,
+C0010,Indus Chemicals,Mumbai,Enterprise,2019-04-15,298,

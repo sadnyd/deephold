@@ -69,5 +69,5 @@ reports an unknown redirect URI: WorkOS dashboard → staging environment → **
   you to sign in again (no refresh tokens in the browser, D-030).
 - The listing is the Neon catalog (the source of truth for what is stored in B2), not a raw bucket
   listing, so half-finished uploads (`pending_upload`) and orphaned objects are not shown as files.
-- `https://deephold-api-dev.onrender.com/upload` keeps working; retire it once the hosted site is
-  in use.
+- `https://deephold-api-dev.onrender.com/upload` serves the same page (same `web/src/` files), so it
+  has the stored-files list too once the API is deployed. It needs no Vercel or CORS setup.
