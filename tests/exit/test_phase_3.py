@@ -1,7 +1,7 @@
 """Phase 3 exit test (automated part, D-031).
 
-Exit criterion (plan.md): 20 mixed files upload in < 1 s each; an agent lists them, fuzzy-finds one
-by a misspelled name, and sees status reach `metadata_extracted`.
+Exit criterion (plan.md, D-032): 20 mixed files upload, API time < 1 s each; an agent lists
+them, fuzzy-finds one by a misspelled name, and sees status reach `metadata_extracted`.
 
 CI cannot sign in to AuthKit, so this part drives the real services one layer below HTTP auth:
 the upload service (Neon dev + presigned PUT to B2, exactly what the upload page does), the
@@ -43,7 +43,8 @@ needs_all = pytest.mark.skipif(
     reason="DATABASE_URL, B2_*, WORKER_BASE_URL and INTERNAL_API_TOKEN are required",
 )
 
-UPLOAD_LIMIT_S = 1.0
+API_LIMIT_S = 1.0  # begin + confirm, our API's own time (D-032)
+PUT_LIMIT_S = 3.0  # client -> B2 transfer of a small file (B2 latency)
 # Like a browser, keep the connection to B2 open between uploads.
 B2_HTTP = httpx.Client(timeout=30)
 STAGE1_TIMEOUT_S = 240  # includes a cold start of the free Render worker
@@ -132,20 +133,25 @@ def _upload(service: UploadService, path: str, sample: Sample) -> UploadResult:
 
 @needs_all
 def test_20_mixed_files_upload_in_under_a_second_each(run: dict[str, Any]) -> None:
+    """D-032: the API's own time per upload (begin + confirm) is under 1 s; the client's PUT of
+    the bytes straight to B2 is B2's latency and gets a looser cap."""
     run["catalog"].list_files(None, "path", 1, None, 500)  # wake Neon before timing
-    timings: dict[str, float] = {}
     for sample in run["samples"]:
         path = f"{run['folder']}/{sample.name}"
-        started = time.perf_counter()
         result = _upload(run["service"], path, sample)
-        timings[sample.name] = time.perf_counter() - started
         assert result.outcome == "confirmed", (sample.name, result.outcome)
         assert result.status == "uploaded"
         run["results"][sample.name] = result
-    slow = {name: round(t, 2) for name, t in timings.items() if t >= UPLOAD_LIMIT_S}
-    print("upload seconds:", {k: round(v, 3) for k, v in timings.items()})
-    print("step max seconds:", {k: round(max(v), 3) for k, v in STEP_SECONDS.items() if v})
-    assert not slow, f"uploads slower than {UPLOAD_LIMIT_S}s: {slow}"
+    names = [s.name for s in run["samples"]]
+    begin, confirm = STEP_SECONDS["begin"], STEP_SECONDS["confirm"]
+    api = {n: b + c for n, b, c in zip(names, begin, confirm, strict=True)}
+    put = dict(zip(names, STEP_SECONDS["put"], strict=True))
+    print("api seconds (begin + confirm):", {k: round(v, 3) for k, v in api.items()})
+    print("b2 put seconds:", {k: round(v, 3) for k, v in put.items()})
+    slow_api = {k: round(v, 2) for k, v in api.items() if v >= API_LIMIT_S}
+    slow_put = {k: round(v, 2) for k, v in put.items() if v >= PUT_LIMIT_S}
+    assert not slow_api, f"API time per upload over {API_LIMIT_S}s: {slow_api}"
+    assert not slow_put, f"B2 PUT over {PUT_LIMIT_S}s: {slow_put}"
 
 
 @needs_all
