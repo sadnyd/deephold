@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="__CSP__">
+  <meta name="deephold-api" content="__API_URL__">
+  <title>Deephold</title>
+  <link rel="stylesheet" href="/app.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Deephold</h1>
+      <div class="who">
+        <span id="who" class="muted"></span>
+        <button id="sign-out" type="button" class="secondary small" hidden>Sign out</button>
+      </div>
+    </header>
+
+    <section id="signed-out" hidden>
+      <p>Sign in with your Deephold account to upload files and see what is stored.</p>
+      <button id="sign-in" type="button">Sign in</button>
+    </section>
+
+    <div id="signed-in" hidden>
+      <section>
+        <h2>Upload</h2>
+        <form id="upload-form">
+          <label for="folder">Folder</label>
+          <input id="folder" name="folder" type="text" value="/" spellcheck="false"
+                 autocomplete="off" required>
+          <p class="hint">Files go to <code>folder/filename</code>, e.g. <code>/finance/2025</code>.
+            Uploading to an existing path adds a new version.</p>
+
+          <label for="files">Files</label>
+          <input id="files" name="files" type="file" multiple required>
+
+          <div class="actions">
+            <button id="upload" type="submit">Upload</button>
+          </div>
+        </form>
+
+        <table id="results" hidden>
+          <thead><tr><th>File</th><th>Path</th><th>Result</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </section>
+
+      <section>
+        <div class="section-head">
+          <h2>Stored files</h2>
+          <button id="refresh" type="button" class="secondary small">Refresh</button>
+        </div>
+        <form id="list-form" class="filters">
+          <input id="search" type="search" placeholder="Search by name (fuzzy)" maxlength="300"
+                 spellcheck="false" autocomplete="off" aria-label="Search by name">
+          <select id="sort" aria-label="Sort">
+            <option value="updated">Newest first</option>
+            <option value="path">By path</option>
+          </select>
+          <label class="inline"><input id="deleted" type="checkbox"> Show deleted</label>
+        </form>
+        <table id="files-table">
+          <colgroup>
+            <col class="c-path"><col class="c-ver"><col class="c-status"><col class="c-size">
+            <col class="c-date">
+          </colgroup>
+          <thead>
+            <tr><th>Path</th><th>Ver</th><th>Status</th><th>Size</th><th>Updated</th></tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+        <p id="list-empty" class="muted" hidden>No files yet.</p>
+        <div class="actions">
+          <button id="more" type="button" class="secondary" hidden>Load more</button>
+        </div>
+      </section>
+    </div>
+
+    <p id="message" role="status"></p>
+  </main>
+</body>
+</html>

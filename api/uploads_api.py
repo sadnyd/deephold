@@ -23,6 +23,13 @@ log = logging.getLogger("api.uploads")
 
 
 def bearer_writer(verifier: WorkOSTokenVerifier, config: McpConfig) -> Callable[..., object]:
+    return bearer_scope(verifier, config, WRITE)
+
+
+def bearer_scope(
+    verifier: WorkOSTokenVerifier, config: McpConfig, scope: str
+) -> Callable[..., object]:
+    """FastAPI dependency: a valid AuthKit bearer token whose subject has `scope` (D-021)."""
     challenge = (
         f'Bearer resource_metadata="{config.resource_url.removesuffix("/mcp")}'
         '/.well-known/oauth-protected-resource/mcp"'
@@ -36,8 +43,8 @@ def bearer_writer(verifier: WorkOSTokenVerifier, config: McpConfig) -> Callable[
         access = await verifier.verify_token(token.strip())
         if access is None:
             raise HTTPException(401, "invalid token", {"WWW-Authenticate": challenge})
-        if WRITE not in access.scopes:
-            raise HTTPException(403, "this needs the 'write' scope")
+        if scope not in access.scopes:
+            raise HTTPException(403, f"this needs the '{scope}' scope")
         return access
 
     return dependency

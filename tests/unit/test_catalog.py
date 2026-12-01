@@ -64,6 +64,13 @@ def test_list_files_keyset_cursor() -> None:
         build_list_files(workspace="w", scope=None, sort="path", page_size=5, cursor=cursor)
 
 
+def test_forged_updated_cursor_is_refused_before_sql() -> None:
+    """A non-timestamp key would fail the ::timestamptz cast in Postgres (a 5xx); refuse it."""
+    forged = encode_cursor({"t": "list:updated", "k": "not-a-date", "id": "d_0000000000000001"})
+    with pytest.raises(ScopeError, match="invalid cursor"):
+        build_list_files(workspace="w", scope=None, sort="updated", page_size=5, cursor=forged)
+
+
 @pytest.mark.parametrize(
     ("match", "field", "query", "fragment", "value"),
     [

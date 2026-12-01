@@ -33,6 +33,10 @@ class Settings(BaseSettings):
     public_base_url: str | None = None
     mcp_reader_subjects: str = ""
     mcp_writer_subjects: str = ""
+    # Hosted upload web app (D-035), e.g. https://deephold.vercel.app. Its origin is the only one
+    # allowed cross-origin (CORS) and its `/` the only extra OAuth redirect the token pass-through
+    # accepts. Unset: no CORS, only the API's own `/upload` page can sign in.
+    web_app_url: str | None = None
 
     # Backblaze B2 (S3 API).
     b2_endpoint: str | None = None

@@ -88,6 +88,11 @@ def build_list_files(
         c = decode_cursor(cursor, f"list:{sort}")
         if not isinstance(c.get("k"), str) or not isinstance(c.get("id"), str):
             raise ScopeError("invalid cursor")
+        if sort == "updated":
+            try:  # a forged non-timestamp key must be a 400, not a database cast error
+                datetime.fromisoformat(c["k"])
+            except ValueError as exc:
+                raise ScopeError("invalid cursor") from exc
         params["ck"], params["cid"] = c["k"], c["id"]
         if sort == "path":
             where.append("(d.path, d.doc_id) > (%(ck)s, %(cid)s)")

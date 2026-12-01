@@ -29,6 +29,9 @@ services:
         value: ""
       - key: MCP_WRITER_SUBJECTS
         value: user_01M8R6W7SPCT6F3G2CY4WTYAPZ
+      # Hosted web app origin (D-035), e.g. https://deephold.vercel.app; empty = no CORS.
+      - key: WEB_APP_URL
+        value: ""
       # Secrets: values are set in the Render dashboard (sync: false keeps them out of the repo).
       - key: INTERNAL_API_TOKEN
         sync: false

@@ -8,7 +8,8 @@ Phase 2: MCP server at `/mcp` (WorkOS AuthKit OAuth; see `api/mcp_server.py`).
 Phase 3: upload API at `/v1/uploads` and soft delete/restore at `/v1/files` (same AuthKit tokens,
 `write` scope; `api/uploads_api.py`, `api/files_api.py`), and the upload page at `/upload`
 (`api/upload_page.py`, D-026).
-Later phases add the upload routes (P3) here.
+Hosted web app (D-035): CORS for exactly `WEB_APP_URL`'s origin (bearer tokens, no cookies),
+`GET /v1/files` to list the catalog, and its code exchange through `/upload/oauth/token`.
 """
 
 import time
@@ -18,12 +19,13 @@ from typing import Any
 
 import httpx
 from fastapi import Depends, FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from api.body_limit import BodyLimitMiddleware, mcp_body_limit
 from api.files_api import files_router
 from api.mcp_server import McpConfig, build_mcp, make_verifier, mcp_config
-from api.upload_page import upload_page_router
+from api.upload_page import upload_page_router, web_client
 from api.uploads_api import upload_router
 from shared import __version__
 from shared.auth import make_internal_token_check
@@ -126,6 +128,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         BodyLimitMiddleware,
         limits={"/mcp": mcp_body_limit(settings.mcp_upload_max_bytes)},
     )
+    web = web_client(settings.web_app_url)
+    if web is not None:
+        # Added last, so outermost of ours: preflights and handled errors (401/403/422) get
+        # CORS headers. An unhandled 500 does not (Starlette's ServerErrorMiddleware is outside);
+        # routes the web app calls catch their own errors and return JSON instead.
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=[web.origin],
+            allow_methods=["GET", "POST", "DELETE"],
+            allow_headers=["Authorization", "Content-Type"],
+            allow_credentials=False,
+            max_age=600,
+        )
     require_token = make_internal_token_check(settings)
 
     @app.get("/health")
@@ -174,7 +189,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     assert verifier is not None
     app.include_router(upload_router(settings, verifier, config))
     app.include_router(files_router(settings, verifier, config))
-    app.include_router(upload_page_router(config, auth_server_metadata.get))
+    app.include_router(upload_page_router(config, auth_server_metadata.get, web=web))
 
     # Last: the MCP app serves /mcp and /.well-known/oauth-protected-resource/mcp; the routes
     # above take precedence.

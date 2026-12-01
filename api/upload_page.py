@@ -14,13 +14,18 @@ caller started the sign-in.
 The page keeps the token in `sessionStorage` (gone when the tab closes) and renders server data
 with `textContent` only. A strict Content-Security-Policy allows scripts from this origin only and
 connections to this origin and B2.
+
+Hosted web app (D-035): the same page, hosted on Vercel at `WEB_APP_URL`, is a second public
+client with its own CIMD at `{WEB_APP_URL}/client-metadata.json` and redirect `{WEB_APP_URL}/`.
+It sends that `redirect_uri` with the code; the pass-through accepts exactly these two clients.
 """
 
 import logging
 import re
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
+from urllib.parse import urlsplit
 
 import httpx
 from fastapi import APIRouter
@@ -54,6 +59,37 @@ _CODE = re.compile(r"^[A-Za-z0-9\-._~]{1,512}$")
 class TokenRequest(BaseModel):
     code: str = Field(max_length=512)
     code_verifier: str = Field(max_length=128)
+    # Omitted by the `/upload` page; the hosted web app sends its own (must be allowed).
+    redirect_uri: str | None = Field(default=None, max_length=300)
+
+
+class WebClient(NamedTuple):
+    origin: str
+    client_id: str
+    redirect_uri: str
+
+
+def web_client(web_app_url: str | None) -> WebClient | None:
+    """The hosted web app's OAuth client, from `WEB_APP_URL` (an https origin, nothing else)."""
+    if not web_app_url:
+        return None
+    parts = urlsplit(web_app_url.strip())
+    if (
+        parts.scheme != "https"
+        or not parts.hostname
+        or parts.username
+        or parts.password
+        or parts.path not in ("", "/")
+        or parts.query
+        or parts.fragment
+        or parts.port is not None
+        or not parts.hostname.isascii()
+    ):
+        raise ValueError(
+            "WEB_APP_URL must be an https origin with no port, e.g. https://deephold.vercel.app"
+        )
+    origin = f"https://{parts.netloc.lower()}"
+    return WebClient(origin, f"{origin}/client-metadata.json", f"{origin}/")
 
 
 def page_urls(config: McpConfig) -> dict[str, str]:
@@ -83,9 +119,14 @@ def upload_page_router(
     config: McpConfig,
     auth_metadata: Callable[[], dict[str, Any]],
     post: Callable[..., httpx.Response] = httpx.post,
+    web: WebClient | None = None,
 ) -> APIRouter:
     router = APIRouter(include_in_schema=False)
     urls = page_urls(config)
+    # redirect_uri -> client_id for every client allowed to exchange a code here.
+    clients = {urls["redirect_uri"]: urls["client_id"]}
+    if web is not None:
+        clients[web.redirect_uri] = web.client_id
 
     def static(name: str, media_type: str) -> FileResponse:
         return FileResponse(STATIC / name, media_type=media_type, headers=SECURITY_HEADERS)
@@ -127,6 +168,10 @@ def upload_page_router(
     def exchange(body: TokenRequest) -> JSONResponse:
         if not _CODE.match(body.code) or not _VERIFIER.match(body.code_verifier):
             return JSONResponse({"error": "invalid_request"}, status_code=400)
+        redirect_uri = body.redirect_uri or urls["redirect_uri"]
+        client_id = clients.get(redirect_uri)
+        if client_id is None:
+            return JSONResponse({"error": "invalid_request"}, status_code=400)
         try:
             token_endpoint = str(auth_metadata()["token_endpoint"])
             response = post(
@@ -135,8 +180,8 @@ def upload_page_router(
                     "grant_type": "authorization_code",
                     "code": body.code,
                     "code_verifier": body.code_verifier,
-                    "client_id": urls["client_id"],
-                    "redirect_uri": urls["redirect_uri"],
+                    "client_id": client_id,
+                    "redirect_uri": redirect_uri,
                     "resource": urls["resource"],
                 },
                 headers={"Accept": "application/json"},

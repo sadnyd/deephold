@@ -14,6 +14,7 @@ Seven core managed services plus one optional parser, each with a permanent free
 | Dense, sparse and BM25 search | Qdrant Cloud | Dense vectors + server-side BM25 sparse + payload filters in one engine |
 | Ingestion workers | Render (second free web service) | Any Python library; isolated from the API; no card (D-015) |
 | Upload API and MCP server | Render (free web service) | No card; deploys from `render.yaml`; sleeps after 15 min idle, ~1 min cold start |
+| Upload web app (static) | Vercel (Hobby) | No card; static files from `web/`, calls the Render API cross-origin (D-035) |
 | Agent auth (OAuth for MCP) | WorkOS AuthKit | Spec-compatible OAuth authorization server for MCP |
 | Embeddings | Voyage AI (`voyage-4-lite`) | Large free token grant; Qdrant's free MiniLM is the fallback |
 | Tagging LLM | Groq (`gpt-oss-120b`) | Free tier, no card; avoids free tiers that train on inputs |
