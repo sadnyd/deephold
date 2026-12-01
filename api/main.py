@@ -1,8 +1,9 @@
 """FastAPI entry point for the API (served on Render; see `render.yaml`).
 
 Phase 0: public `/health` (liveness, no external calls).
-Phase 1: `/health/deep` (token-protected) — one round trip to B2, Neon, Qdrant, Voyage and Groq,
-plus an API → worker call that writes to B2 and Neon, with the request_id forwarded.
+Phase 1: `/health/deep` (token-protected) — one round trip to each service the API uses (B2, Neon,
+Qdrant; Voyage from Phase 5, D-018), plus an API → worker call that writes to B2 and Neon,
+with the request_id forwarded.
 Later phases mount `/mcp` (P2) and the upload routes (P3) here.
 """
 
@@ -16,7 +17,7 @@ from shared import __version__
 from shared.auth import make_internal_token_check
 from shared.config import Settings, get_settings
 from shared.deep import deep_health_response
-from shared.health import NotConfiguredError, service_checks
+from shared.health import API_SERVICES, NotConfiguredError, service_checks
 from shared.logs import add_request_id_middleware, configure_logging, request_id_var
 
 SERVICE = "api"
@@ -56,7 +57,7 @@ def check_worker_roundtrip(settings: Settings) -> str:
 
 
 def api_checks(settings: Settings) -> dict[str, Callable[[], str]]:
-    checks = service_checks(settings)
+    checks = {k: v for k, v in service_checks(settings).items() if k in API_SERVICES}
     checks["worker_roundtrip"] = lambda: check_worker_roundtrip(settings)
     return checks
 

@@ -19,7 +19,10 @@ Save the output as `INTERNAL_API_TOKEN` in three places:
 | Render → `deephold-worker-dev` | Environment → add variable |
 | GitHub → Settings → Environments → `dev` | Add environment secret |
 
-## 2. Service keys in Render (both services)
+## 2. Service keys in Render
+
+Both services: B2, `DATABASE_URL`, Qdrant. Worker only: `VOYAGE_API_KEY`, `GROQ_API_KEY`
+(the API gets Voyage in Phase 5; it never needs Groq — D-018).
 
 | Key | Value from |
 | --- | --- |

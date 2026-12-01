@@ -11,8 +11,8 @@ Short, current state only. History lives in git, `CHANGELOG.md` and `docs/phases
 
 ## Phase 1 checklist
 
-- [x] `/health/deep` on API: B2, Neon, Qdrant (dense + BM25 hybrid), Voyage, Groq, API → worker round trip (D-017)
-- [x] Same checks from inside the worker (`/health/deep`), plus `/internal/roundtrip`
+- [x] `/health/deep` on API: B2, Neon, Qdrant (dense + BM25 hybrid), API → worker round trip (D-017; least privilege D-018)
+- [x] Worker `/health/deep`: B2, Neon, Qdrant, Voyage, Groq; plus `/internal/roundtrip`
 - [x] Alembic with empty baseline `0001`; worker runs `alembic upgrade head` on start
 - [x] JSON logs with `request_id`, forwarded API → worker via `X-Request-ID`
 - [x] Unit tests (no network) and `tests/exit/test_phase_1.py`; exit-tests also daily

@@ -216,7 +216,7 @@ def check_groq(settings: Settings) -> str:
 
 
 def service_checks(settings: Settings) -> dict[str, Callable[[], str]]:
-    """The checks both services run: every external store and API."""
+    """Every external store and API. The worker runs all of them (it uses all of them)."""
     return {
         "b2": lambda: check_b2(settings),
         "neon": lambda: check_neon(settings),
@@ -224,6 +224,11 @@ def service_checks(settings: Settings) -> dict[str, Callable[[], str]]:
         "voyage": lambda: check_voyage(settings),
         "groq": lambda: check_groq(settings),
     }
+
+
+# Least privilege (D-018): the API holds keys only for services it calls. Voyage joins in
+# Phase 5 (query embeddings); Groq is worker-only (tagging).
+API_SERVICES = ("b2", "neon", "qdrant")
 
 
 # --- runner ------------------------------------------------------------------------------------
