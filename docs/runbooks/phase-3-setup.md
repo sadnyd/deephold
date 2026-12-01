@@ -5,22 +5,26 @@
 Browsers PUT file bytes straight to B2 with a presigned URL (D-027), so the dev bucket must allow
 cross-origin PUTs from the API's origin. Scripts and `curl` do not need this.
 
-Backblaze web console → **Buckets** → the dev bucket → **CORS Rules** → *Use custom rules* → paste:
+The Backblaze web console cannot create upload (`s3_put`) rules: its CORS dialog only offers
+download sharing. Leave that dialog on **"Do not share any files with any origin"** and set the rule
+with the B2 command-line tool instead (bucket `deephold-storage`).
 
-```json
-[
-  {
-    "corsRuleName": "deephold-dev-upload",
-    "allowedOrigins": ["https://deephold-api-dev.onrender.com"],
-    "allowedOperations": ["s3_put", "s3_head"],
-    "allowedHeaders": ["content-type"],
-    "exposeHeaders": ["etag"],
-    "maxAgeSeconds": 3600
-  }
-]
+1. Install the CLI: `brew install b2-tools`
+2. Sign in to B2 (you type the key; use a key that can update buckets, e.g. the master key):
+   `b2 account authorize`
+3. Check the bucket's current settings (note `bucketType`):
+   `b2 bucket get deephold-storage`
+4. Set the rule (this replaces any existing CORS rules on the bucket; bucket type is unchanged):
+
+```bash
+b2 bucket update --cors-rules '[{"corsRuleName":"deephold-dev-upload","allowedOrigins":["https://deephold-api-dev.onrender.com"],"allowedOperations":["s3_put","s3_head"],"allowedHeaders":["content-type"],"exposeHeaders":["etag"],"maxAgeSeconds":3600}]' deephold-storage
 ```
 
-Only that origin, only PUT/HEAD. Tell the agent when it is saved; the upload-page test checks it.
+5. Confirm: `b2 bucket get deephold-storage` shows the rule under `corsRules`. The console dialog
+   will then say custom rules are in place. Changes take about a minute.
+
+Only that origin, only PUT/HEAD. If the CLI asks for a bucket type, pass the `bucketType` from
+step 3 unchanged (do not switch a private bucket to public).
 
 ## 2. WorkOS: let the upload page sign in (D-026)
 
