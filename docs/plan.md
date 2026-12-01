@@ -60,7 +60,7 @@ Exit test: two harnesses sign in, list tools, call `ping`; unauthenticated reque
 - [ ] Tools `list_files`, `find_files` (exact, prefix, glob, regex, fuzzy via `pg_trgm`), `get_file` (metadata + status).
 - [ ] Shared `scope` and result contract (cursor, token budget).
 
-Exit test: 20 mixed files upload with the API's own time (begin + confirm) < 1 s each, and the client's PUT to B2 < 3 s (D-032); agent lists them, fuzzy-finds one by a misspelled name, sees status reach `metadata_extracted`.
+Exit test: 20 mixed files upload with the API's own time (begin + confirm) < 1 s each, (D-032); the client's PUT to B2 is reported, not gated; agent lists them, fuzzy-finds one by a misspelled name, sees status reach `metadata_extracted`.
 
 ### Phase 4 — Parse and read exact text
 

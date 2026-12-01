@@ -44,7 +44,6 @@ needs_all = pytest.mark.skipif(
 )
 
 API_LIMIT_S = 1.0  # begin + confirm, our API's own time (D-032)
-PUT_LIMIT_S = 3.0  # client -> B2 transfer of a small file (B2 latency)
 PUT_TIMEOUT_S = 15.0  # a PUT stalled this long is retried once
 # Like a browser, keep the connection to B2 open between uploads.
 B2_HTTP = httpx.Client(timeout=30)
@@ -168,8 +167,9 @@ def _require_uploads(run: dict[str, Any]) -> None:
 
 @needs_all
 def test_20_mixed_files_upload_in_under_a_second_each(run: dict[str, Any]) -> None:
-    """D-032: the API's own time per upload (begin + confirm) is under 1 s; the client's PUT of
-    the bytes straight to B2 is B2's latency and gets a looser cap."""
+    """D-032: the API's own time per upload (begin + confirm) is under 1 s. The client's PUT of
+    the bytes straight to B2 is B2's latency: reported, not gated (it must still succeed, with one
+    retry on a stall)."""
     run["catalog"].list_files(None, "path", 1, None, 500)  # wake Neon before timing
     print(f"neon round trip from this runner: {_neon_rtt_ms():.0f} ms (median of 5)")
     for sample in run["samples"]:
@@ -185,11 +185,7 @@ def test_20_mixed_files_upload_in_under_a_second_each(run: dict[str, Any]) -> No
     print("api seconds (begin + confirm):", {k: round(v, 3) for k, v in api.items()})
     print("b2 put seconds:", {k: round(v, 3) for k, v in put.items()}, "retries:", B2_RETRIES)
     slow_api = {k: round(v, 2) for k, v in api.items() if v >= API_LIMIT_S}
-    # A retried PUT includes the stalled attempt; it is reported above, not timed.
-    retried = {r.split(":", 1)[0] for r in B2_RETRIES}
-    slow_put = {k: round(v, 2) for k, v in put.items() if v >= PUT_LIMIT_S and k not in retried}
     assert not slow_api, f"API time per upload over {API_LIMIT_S}s: {slow_api}"
-    assert not slow_put, f"B2 PUT over {PUT_LIMIT_S}s: {slow_put}"
 
 
 @needs_all
