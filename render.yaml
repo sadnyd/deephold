@@ -36,10 +36,7 @@ services:
         sync: false
       - key: QDRANT_API_KEY
         sync: false
-      - key: VOYAGE_API_KEY
-        sync: false
-      - key: GROQ_API_KEY
-        sync: false
+      # No Voyage/Groq keys on the API (least privilege, D-018); Voyage is added in Phase 5.
 
   # Ingestion worker (stages from Phase 3, parsing from Phase 4). Separate service so heavy files
   # never compete with agent tool calls for the API's 0.1 CPU / 512 MB.

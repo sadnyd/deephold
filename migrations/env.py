@@ -34,7 +34,11 @@ def run_migrations_offline(url: str) -> None:
 
 def run_migrations_online(url: str) -> None:
     # NullPool + no prepared statements: Neon's pooled endpoint is PgBouncer.
-    engine = create_engine(url, poolclass=pool.NullPool, connect_args={"prepare_threshold": None})
+    engine = create_engine(
+        url,
+        poolclass=pool.NullPool,
+        connect_args={"prepare_threshold": None, "connect_timeout": 10},
+    )
     with engine.connect() as connection:
         context.configure(connection=connection, target_metadata=None)
         with context.begin_transaction():

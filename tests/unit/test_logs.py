@@ -24,3 +24,15 @@ def test_new_request_id_keeps_valid_and_replaces_invalid() -> None:
     assert new_request_id("abc-123") == "abc-123"
     assert new_request_id(None) != new_request_id(None)
     assert new_request_id("x" * 65) != "x" * 65
+
+
+def test_exception_text_never_reaches_the_log_line() -> None:
+    try:
+        raise RuntimeError("password=hunter2-secret")
+    except RuntimeError:
+        import sys
+
+        record = logging.LogRecord("x", logging.ERROR, __file__, 1, "boom", None, sys.exc_info())
+    line = JsonFormatter().format(record)
+    assert "hunter2" not in line
+    assert json.loads(line)["exc_type"] == "RuntimeError"

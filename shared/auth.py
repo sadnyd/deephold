@@ -18,8 +18,10 @@ def make_internal_token_check(settings: Settings) -> Callable[[str | None], None
             raise HTTPException(
                 status.HTTP_503_SERVICE_UNAVAILABLE, "INTERNAL_API_TOKEN not configured"
             )
-        expected = f"Bearer {settings.internal_api_token.get_secret_value()}"
-        if authorization is None or not hmac.compare_digest(authorization, expected):
+        expected = f"Bearer {settings.internal_api_token.get_secret_value()}".encode()
+        # Compare bytes: compare_digest raises on non-ASCII str, which must be a 401, not a 500.
+        given = (authorization or "").encode("utf-8", errors="replace")
+        if not authorization or not hmac.compare_digest(given, expected):
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid or missing token")
 
     return check

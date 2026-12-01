@@ -8,6 +8,8 @@ Every check cleans up what it writes (B2 object version, temp table, Qdrant coll
 
 import contextvars
 import json
+import logging
+import re
 import time
 import uuid
 from collections.abc import Callable, Mapping
@@ -20,6 +22,8 @@ from shared.config import Settings
 
 TIMEOUT_S = 20.0
 HEALTH_TEXT = "deephold health check"
+_DB_URL = re.compile(r"postgres(?:ql)?(?:\+\w+)?://\S+", re.IGNORECASE)
+log = logging.getLogger("health")
 
 
 class CheckResult(BaseModel):
@@ -45,9 +49,21 @@ def _secret(settings: Settings, field: str) -> str:
 
 
 def scrub(message: str, secrets: list[str]) -> str:
-    for value in secrets:
+    # Longest first, so a full URL is replaced before the password inside it.
+    for value in sorted(secrets, key=len, reverse=True):
         message = message.replace(value, "***")
+    message = _DB_URL.sub("postgresql://***", message)
     return message[:300]
+
+
+def _cleanup(what: str, fn: Callable[[], object]) -> None:
+    """Run a cleanup step; log a failure instead of hiding the check's real error."""
+    try:
+        fn()
+    except Exception as exc:
+        log.warning(
+            "health cleanup failed", extra={"fields": {"what": what, "error": type(exc).__name__}}
+        )
 
 
 # --- individual checks -------------------------------------------------------------------------
@@ -86,10 +102,8 @@ def check_b2(settings: Settings) -> str:
     finally:
         # Delete the exact version so B2 keeps no hidden copies.
         version = put.get("VersionId")
-        if version:
-            client.delete_object(Bucket=bucket, Key=key, VersionId=version)
-        else:
-            client.delete_object(Bucket=bucket, Key=key)
+        extra = {"VersionId": version} if version else {}
+        _cleanup("b2 object", lambda: client.delete_object(Bucket=bucket, Key=key, **extra))
     return f"put/get/delete {key}"
 
 
@@ -136,12 +150,13 @@ def check_qdrant(settings: Settings) -> str:
     )
     name = f"{settings.app_env}_health_{uuid.uuid4().hex[:8]}"
     dense = [0.1, 0.2, 0.3, 0.4]
-    client.create_collection(
-        collection_name=name,
-        vectors_config={"dense": models.VectorParams(size=4, distance=models.Distance.COSINE)},
-        sparse_vectors_config={"bm25": models.SparseVectorParams(modifier=models.Modifier.IDF)},
-    )
     try:
+        # Inside try: a client-side timeout can still leave the collection created on the server.
+        client.create_collection(
+            collection_name=name,
+            vectors_config={"dense": models.VectorParams(size=4, distance=models.Distance.COSINE)},
+            sparse_vectors_config={"bm25": models.SparseVectorParams(modifier=models.Modifier.IDF)},
+        )
         client.upsert(
             collection_name=name,
             points=[
@@ -172,7 +187,7 @@ def check_qdrant(settings: Settings) -> str:
         if not result.points:
             raise RuntimeError("hybrid query returned no points")
     finally:
-        client.delete_collection(collection_name=name)
+        _cleanup("qdrant collection", lambda: client.delete_collection(collection_name=name))
     return f"{name}: upsert, hybrid dense+bm25 RRF query, delete"
 
 
