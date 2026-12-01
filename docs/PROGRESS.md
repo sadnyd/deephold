@@ -6,14 +6,14 @@ Short, current state only. History lives in git, `CHANGELOG.md` and `docs/phases
 
 - **Current phase:** 4 — parse and read exact text (Phases 0–3 done, D-016, D-019, D-025, D-034)
 - **Status:** Phase 3 merged and live on dev (`07ec953`); exit tests (Phases 0–3) green on `main`. Phase 3 review fixes on branch `phase-4` (not yet merged/deployed); Phase 4 build not started
-- **Blocked on:** nothing yet; LlamaParse key needed before the fallback task
-- **Next:** merge the review fixes, exit tests green ×3 → [USER] tasks below → confirm Xberg installs and fits the free worker (512 MB) → stage 2 slice on text PDF/PPTX
+- **Blocked on:** nothing; sample files wanted before the gate
+- **Next:** merge `phase-4` (review fixes + LlamaParse key check), exit tests green ×3 → locator + `units`/`blocks` design for approval → stage 2 slice
 
 ## Phase 4 checklist (`‖` = parallel; `docs/runbooks/phase-4-setup.md`)
 
-- [ ] [USER] LlamaParse account (free, no card) + `LLAMA_CLOUD_API_KEY` on `deephold-worker-dev` and GitHub `dev` (runbook §1)
+- [x] [USER] LlamaParse account (free, no card) + `LLAMA_CLOUD_API_KEY` on `deephold-worker-dev` and GitHub `dev` (runbook §1) — added 2026-12-01; worker `/health/deep` now checks it with a credit-free call (`02ac525`), verified live once deployed
 - [ ] [USER] 20+ non-confidential sample files incl. a 7+ slide deck with notes, scans, DOCX with headings, multi-sheet XLSX (runbook §2)
-- [ ] T2 Spike: Xberg on the worker — package available, install size, memory and time on samples; stop and report if it does not fit (D-014)
+- [x] T2 Spike: Xberg on the worker (2026-12-01, local, `xberg==1.5.4`): no dependencies, 75 MB Linux wheel / 134 MB installed. OCR off, pages + document structure on: 10-slide PPTX, DOCX with headings/list/table, 2-sheet XLSX, 60-page PDF with tables each < 0.1 s, peak RSS 49–58 MB (fits 512 MB). Units: slides (with `speaker_notes`), sheets (`sheet_name`), pages; blocks: heading (with level), paragraph, list/list_item, table, each with its page. A scanned (image-only) page comes back `is_blank` with no text → that page goes to LlamaParse. API is async (`await xberg.extract(...)`). Re-check memory on Render with real samples
 - [ ] T3 Locator + `units` / `blocks` schema and migration; parsed JSON layout in B2 (`{env}/parsed/...`) — design first, user approval (data model)
 - [ ] T2 Stage 2 on the worker: Xberg text-and-structure, one file at a time, size/time caps, resumable, `parsed` / `failed`; re-check the SHA-256 before parsing (Phase 3 review) ‖
 - [ ] T2 LlamaParse fallback: scanned pages, Xberg errors/timeouts, unstructured layouts; credit counting ‖
