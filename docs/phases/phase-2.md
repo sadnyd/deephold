@@ -1,6 +1,6 @@
 # Phase 2 — MCP server and agent auth, end to end
 
-**Status:** deployed (dev, `28337eb`) · exit tests 3/3 green · two agent tools signed in · T3 security review done, findings fixed · gate review awaiting approval
+**Status:** deployed (dev, `28337eb`) · exit tests 3/3 green · two agent tools signed in · T3 security review done, findings fixed · gate decisions made (D-022–D-024) · gate approved: go (D-025)
 
 ## Goal
 
@@ -57,6 +57,10 @@ every `/mcp` method; no path bypass via the root mount; no secrets in git. Findi
     call after idle — retry.
   - `/docs` and `/openapi.json` are public (no sensitive routes yet); revisit with Phase 3 routes.
   - Prod needs its own AuthKit environment/resource indicator before promotion.
-- **Gate decisions due now (plan.md "After 2"):** which harnesses to support first; accept the
-  query-catalogue additions (D-005).
-- **Go / reorder / stop for Phase 3:** agent recommends **go**. Awaiting user approval.
+- **Gate decisions (made 2026-12-01):**
+  - Agent tools first: Claude Code, Codex, Cursor, VS Code/Copilot, plus Antigravity (D-022).
+  - Query-catalogue: numeric scope filters + department/owner in; email, HTML/VTT/SRT and
+    standalone images out for now (D-023, closes D-005).
+  - User access control (DB-backed roles, 50-user cap, admin endpoint) planned for Phase 9;
+    D-021 allowlist stays until then (D-024).
+- **Go / reorder / stop for Phase 3:** **go** — approved by the user 2026-12-01 (D-025).

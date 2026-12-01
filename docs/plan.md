@@ -120,6 +120,7 @@ Exit test: evidenced fix applies; un-evidenced edit rejected; fix survives re-ta
 ### Phase 9 — Security, audit, evaluation and operations
 
 - [ ] Workspace isolation; server-side permission filters.
+- [ ] User access control (D-024): Neon `users` table; any login registers with no rights; 50-user cap; admin-only endpoint to list users and set role `none` / `reader` / `writer`; replaces the `MCP_*_SUBJECTS` allowlist (D-021); turn WorkOS self sign-up on.
 - [ ] Audit log of every tool call.
 - [ ] Status events (webhook or SSE).
 - [ ] Auto re-index on parser/tagger/embedder version change.
@@ -128,25 +129,25 @@ Exit test: evidenced fix applies; un-evidenced edit rejected; fix survives re-ta
 - [ ] Scheduled Neon catalog export to B2.
 - [ ] Optional reranker if evals justify it.
 
-Exit test: second workspace cannot see first workspace's files; every call audited; usage dashboard shows consumption vs limits.
+Exit test: second workspace cannot see first workspace's files; every call audited; usage dashboard shows consumption vs limits; a new login gets no rights until the owner grants a role, and login 51 is refused.
 
-## Proposed additions from the query catalogue (pending approval at the Phase 2 gate)
+## Additions from the query catalogue (decided at the Phase 2 gate, D-023)
 
-From `query-catalogue.md`. Not yet accepted; record the decision in `DECISIONS.md`.
+From `query-catalogue.md`. **Accepted:** numeric scope filters, department/owner. **Not now:** email, HTML/VTT/SRT, images.
 
-| Addition | Phase |
-| --- | --- |
-| Email files (EML, MSG): body + attachments as linked files | 4 (parse), 7 (links) |
-| HTML, VTT/SRT transcripts, standalone images (OCR) | 4, and Phase 3 test set |
-| Numeric range filters and custom fields in `scope` (e.g. amount > 1 lakh) | 6 or 8 |
-| Department / owner as a taxonomy field | 6 |
+| Addition | Phase | Decision |
+| --- | --- | --- |
+| Email files (EML, MSG): body + attachments as linked files | 4 (parse), 7 (links) | Not now |
+| HTML, VTT/SRT transcripts, standalone images (OCR) | 4, and Phase 3 test set | Not now |
+| Numeric range filters and custom fields in `scope` (e.g. amount > 1 lakh) | 6 or 8 | Accepted |
+| Department / owner as a taxonomy field | 6 | Accepted |
 
 ## Decisions to make between phases
 
 | Gate | Decide |
 | --- | --- |
 | After 1 | Final region for every service |
-| After 2 | Which harnesses to support first; accept query-catalogue additions |
+| After 2 | ~~Which harnesses to support first; accept query-catalogue additions~~ — decided: D-022, D-023 (plus D-024, user access control) |
 | After 4 | Xberg quality on our samples; LlamaParse share of pages vs its free credits; parsing in the API service or its own (D-014) |
 | After 5 | Embedding model and vector size |
 | After 6 | Taxonomy owner and review cadence |
