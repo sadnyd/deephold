@@ -270,7 +270,12 @@ def test_ping_over_mcp_with_valid_token(monkeypatch: pytest.MonkeyPatch) -> None
             1,
         )
         tools = _rpc(client, "good", "tools/list", {}, 2)
-        assert [t["name"] for t in tools["tools"]] == ["ping"]
+        assert {t["name"] for t in tools["tools"]} == {
+            "ping",
+            "list_files",
+            "find_files",
+            "get_file",
+        }
         result = _rpc(client, "good", "tools/call", {"name": "ping", "arguments": {}}, 3)
 
     payload = result.get("structuredContent") or {}

@@ -7,7 +7,7 @@ Short, current state only. History lives in git, `CHANGELOG.md` and `docs/phases
 - **Current phase:** 3 — store and find files (Phases 0–2 done, D-016, D-019, D-025)
 - **Status:** Phase 3 planned (branch `phase-3`); schema first
 - **Blocked on:** nothing
-- **Next:** catalog schema + migration, then the three parallel tracks
+- **Next:** upload API (presigned PUT, confirm, dedup) → stage 1 worker; then integration tests on Neon dev
 
 ## Phase 3 checklist (`‖` = parallel)
 
@@ -16,10 +16,10 @@ Short, current state only. History lives in git, `CHANGELOG.md` and `docs/phases
 - [ ] [USER] WorkOS: add the upload page's redirect URI (exact value given when the page is built)
 - [ ] [USER] B2: CORS rule on the dev bucket allowing PUT from the API origin (exact rule given with the upload API)
 - [ ] T2 Catalog schema + Alembic migration: `documents`, `document_versions`, `ingestion_jobs`, status values, `pg_trgm` indexes, soft-delete columns — written (`migrations/versions/0002_catalog.py`); applies on next worker deploy, not yet run against Neon dev
-- [ ] T2 Shared `Scope` + result contract (cursor, token budget) in `shared/` ‖
+- [x] T2 Shared `Scope` + result contract (cursor, token budget): `shared/models.py`, `shared/scope.py`
 - [ ] T2 Upload API: presigned B2 PUT, confirm, SHA-256 dedup, new version on same path, job row + worker wake ‖
 - [ ] T2 Stage 1 worker: claim job, sniff type, counts, embedded props, language, OCR/encryption flags → `metadata_extracted` ‖
-- [ ] T2 MCP tools `list_files`, `find_files` (exact/prefix/glob/regex/fuzzy), `get_file` ‖
+- [ ] T2 MCP tools `list_files`, `find_files` (exact/prefix/glob/regex/fuzzy), `get_file` ‖ — built (`shared/catalog.py`, `api/file_tools.py`), unit-tested with a fake catalog; SQL not yet run against Neon dev (needs migration 0002 deployed + integration test)
 - [ ] T2 Soft delete + restore
 - [ ] T2 MCP `upload_file` (write scope)
 - [ ] T1 Upload web page

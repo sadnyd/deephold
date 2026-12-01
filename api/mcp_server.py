@@ -25,6 +25,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.applications import Starlette
 
+from api.file_tools import register_file_tools
 from shared import __version__
 from shared.config import Settings
 
@@ -143,7 +144,9 @@ def build_mcp(settings: Settings, config: McpConfig) -> tuple[MCPServer[Any], St
         title="Deephold data layer",
         instructions=(
             "Deephold stores the user's files and gives agents precise tools to find and read "
-            "them. Phase 2 exposes only `ping`; file and search tools arrive in later phases."
+            "them. Use `list_files` to browse, `find_files` to look a file up by name (exact, "
+            "prefix, glob, regex or fuzzy for misspellings) and `get_file` for one file's "
+            "metadata and processing status. Content search arrives in later phases."
         ),
         version=__version__,
         token_verifier=verifier,
@@ -181,6 +184,8 @@ def build_mcp(settings: Settings, config: McpConfig) -> tuple[MCPServer[Any], St
                 "time": datetime.now(UTC).isoformat(timespec="seconds"),
             },
         }
+
+    register_file_tools(server, settings, lambda: require_scope(READ))
 
     app = server.streamable_http_app(
         streamable_http_path="/mcp",
