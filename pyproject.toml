@@ -23,6 +23,7 @@ dev = [
     "pytest>=8.3",
     "ruff>=0.8",
     "mypy>=1.13",
+    "python-pptx>=1.0.2",
 ]
 # Worker-only dependencies (Render worker service). Parsing libraries (xberg) arrive in Phase 4.
 workers = [
