@@ -203,11 +203,7 @@ async function uploadOne(file, path, token, setStatus) {
   if (result.outcome === "duplicate") return "Stored (same bytes already uploaded) · v" + result.version;
 
   setStatus("Uploading…");
-  const put = await fetch(result.upload.url, {
-    method: "PUT",
-    headers: result.upload.headers,
-    body: buffer,
-  });
+  const put = await putToStorage(result.upload, buffer, setStatus);
   if (!put.ok) throw new Error("storage refused the upload (HTTP " + put.status + ")");
 
   setStatus("Confirming…");
@@ -217,6 +213,28 @@ async function uploadOne(file, path, token, setStatus) {
   );
   if (!confirmed.response.ok) throw new Error(errorText(confirmed));
   return "Uploaded · v" + result.version + " · " + confirmed.body.status;
+}
+
+// PUT to the presigned URL; one retry if storage stalls or the connection drops. Safe to repeat:
+// the URL names one fixed key, so a second PUT stores the same bytes again.
+async function putToStorage(upload, buffer, setStatus) {
+  for (let attempt = 1; ; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 60000);
+    try {
+      return await fetch(upload.url, {
+        method: "PUT",
+        headers: upload.headers,
+        body: buffer,
+        signal: controller.signal,
+      });
+    } catch (err) {
+      if (attempt >= 2) throw new Error("storage did not respond; try again");
+      setStatus("Uploading… (retrying)");
+    } finally {
+      clearTimeout(timer);
+    }
+  }
 }
 
 function errorText(result) {
