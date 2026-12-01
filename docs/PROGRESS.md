@@ -5,9 +5,9 @@ Short, current state only. History lives in git, `CHANGELOG.md` and `docs/phases
 ## Now
 
 - **Current phase:** 3 — store and find files (Phases 0–2 done, D-016, D-019, D-025)
-- **Status:** Phase 3 parts 1–2 merged (PR #2 `da110ad`, PR #3 `3b72f6e`) and live on dev; exit tests (Phases 0–2) green ×2 on each merge
+- **Status:** Phase 3 PRs #2–#5 merged and live on dev (latest `369343c`); exit tests (Phases 0–2) green ×2 on each merge
 - **Blocked on:** nothing
-- **Next:** push the boot-time runner + page retry fixes → `tests/exit/test_phase_3.py` → T3 review
+- **Next:** confirm a page upload to a sleeping worker reaches `metadata_extracted` → `tests/exit/test_phase_3.py` → T3 review
 
 ## Phase 3 checklist (`‖` = parallel)
 
