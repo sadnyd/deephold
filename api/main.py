@@ -20,6 +20,7 @@ import httpx
 from fastapi import Depends, FastAPI
 from fastapi.responses import JSONResponse
 
+from api.body_limit import BodyLimitMiddleware, mcp_body_limit
 from api.files_api import files_router
 from api.mcp_server import McpConfig, build_mcp, make_verifier, mcp_config
 from api.upload_page import upload_page_router
@@ -120,6 +121,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(title="Deephold API", version=__version__, lifespan=lifespan)
     add_request_id_middleware(app)
+    # Refuse oversized bodies before auth or parsing; `/mcp` allows one base64 `upload_file`.
+    app.add_middleware(
+        BodyLimitMiddleware,
+        limits={"/mcp": mcp_body_limit(settings.mcp_upload_max_bytes)},
+    )
     require_token = make_internal_token_check(settings)
 
     @app.get("/health")

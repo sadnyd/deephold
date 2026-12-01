@@ -236,7 +236,8 @@ def _xml_text(data: bytes | None) -> str:
 
 def _ole_encrypted(path: Path) -> bool:
     """Password-protected Office files are OLE containers holding an `EncryptedPackage` stream."""
-    data = path.read_bytes()[: 4 * 1024 * 1024]
+    with path.open("rb") as fh:
+        data = fh.read(4 * 1024 * 1024)  # the directory sits near the start; never load it all
     return ENCRYPTED_PACKAGE in data
 
 

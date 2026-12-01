@@ -29,6 +29,7 @@ from workers.stage1 import UnreadableFile, extract
 log = logging.getLogger("workers.jobs")
 
 LEASE_S = 600
+LEASE_EXHAUSTED = "the worker stopped while processing this file on every attempt"
 BACKOFF_S = 30
 MAX_JOBS_PER_RUN = 50
 MAX_RUN_S = 600
@@ -72,6 +73,27 @@ class JobQueue:
 
     def claim(self) -> Job | None:
         with self._tx() as cur:
+            # A job whose lease expired after its last attempt crashed or hung the worker every
+            # time: fail it (and its version) instead of handing it out again forever.
+            cur.execute(
+                """
+                WITH dead AS (
+                    UPDATE ingestion_jobs
+                    SET status = 'failed', last_error = %(why)s, locked_by = NULL,
+                        locked_at = NULL, updated_at = now()
+                    WHERE status = 'running' AND attempts >= max_attempts
+                      AND locked_at < now() - make_interval(secs => %(lease)s)
+                    RETURNING doc_id, version, stage
+                )
+                UPDATE document_versions v
+                SET status = 'failed', failed_stage = dead.stage, error = %(why)s,
+                    status_at = now()
+                FROM dead
+                WHERE v.doc_id = dead.doc_id AND v.version = dead.version
+                  AND v.status = 'uploaded'
+                """,
+                {"why": LEASE_EXHAUSTED, "lease": LEASE_S},
+            )
             cur.execute(
                 """
                 UPDATE ingestion_jobs j
@@ -80,7 +102,7 @@ class JobQueue:
                 WHERE j.job_id = (
                     SELECT job_id FROM ingestion_jobs
                     WHERE (status = 'queued' AND run_after <= now())
-                       OR (status = 'running'
+                       OR (status = 'running' AND attempts < max_attempts
                            AND locked_at < now() - make_interval(secs => %(lease)s))
                     ORDER BY run_after
                     FOR UPDATE SKIP LOCKED
@@ -120,7 +142,7 @@ class JobQueue:
                 """,
                 {"mime": mime, "meta": Jsonb(meta), "doc_id": job.doc_id, "version": job.version},
             )
-            self._close(cur, job, "done", None)
+            self._close(cur, job, "done", None, self.worker_id)
 
     def retry_or_fail(self, job: Job, error: str, permanent: bool) -> bool:
         """Schedule a retry, or fail the job and its version. Returns True if failed for good."""
@@ -133,12 +155,13 @@ class JobQueue:
                     SET status = 'queued', locked_by = NULL, locked_at = NULL,
                         last_error = %(error)s, updated_at = now(),
                         run_after = now() + make_interval(secs => %(delay)s)
-                    WHERE job_id = %(job_id)s
+                    WHERE job_id = %(job_id)s AND locked_by = %(me)s
                     """,
                     {
                         "error": error,
                         "delay": BACKOFF_S * 2 ** (job.attempts - 1),
                         "job_id": job.job_id,
+                        "me": self.worker_id,
                     },
                 )
                 return False
@@ -147,28 +170,33 @@ class JobQueue:
                 UPDATE document_versions
                 SET status = 'failed', failed_stage = %(stage)s, error = %(error)s,
                     status_at = now()
-                WHERE doc_id = %(doc_id)s AND version = %(version)s
+                WHERE doc_id = %(doc_id)s AND version = %(version)s AND status = 'uploaded'
+                  AND EXISTS (SELECT 1 FROM ingestion_jobs
+                              WHERE job_id = %(job_id)s AND locked_by = %(me)s)
                 """,
                 {
+                    "job_id": job.job_id,
+                    "me": self.worker_id,
                     "stage": job.stage,
                     "error": error,
                     "doc_id": job.doc_id,
                     "version": job.version,
                 },
             )
-            self._close(cur, job, "failed", error)
+            self._close(cur, job, "failed", error, self.worker_id)
         return True
 
     @staticmethod
-    def _close(cur: Any, job: Job, status: str, error: str | None) -> None:
+    def _close(cur: Any, job: Job, status: str, error: str | None, me: str) -> None:
+        """Close the job only while this worker still holds its lease."""
         cur.execute(
             """
             UPDATE ingestion_jobs
             SET status = %(status)s, last_error = %(error)s, locked_by = NULL, locked_at = NULL,
                 updated_at = now()
-            WHERE job_id = %(job_id)s
+            WHERE job_id = %(job_id)s AND locked_by = %(me)s
             """,
-            {"status": status, "error": error, "job_id": job.job_id},
+            {"status": status, "error": error, "job_id": job.job_id, "me": me},
         )
 
 
@@ -249,7 +277,8 @@ class Runner:
             log.info("stage done", extra={"fields": fields})
         except Exception as exc:
             permanent = isinstance(exc, PermanentError)
-            message = str(exc) if permanent else f"{type(exc).__name__}: {exc}"
+            # Transient errors can carry internal detail (hosts, SQL): store only their type.
+            message = str(exc) if permanent else f"temporary error ({type(exc).__name__})"
             error = scrub(message, self.secrets())[:ERROR_CHARS]
             try:
                 failed = self.queue.retry_or_fail(job, error, permanent)
