@@ -26,10 +26,12 @@ class Settings(BaseSettings):
     worker_base_url: str | None = None
 
     # MCP + WorkOS AuthKit (Phase 2, none are secrets). PUBLIC_BASE_URL is this API's own URL;
-    # the MCP resource is PUBLIC_BASE_URL + "/mcp". MCP_WRITER_SUBJECTS: comma-separated WorkOS
-    # user ids that get the write and metadata:write scopes (D-020).
+    # the MCP resource is PUBLIC_BASE_URL + "/mcp". Access is an explicit allowlist of WorkOS user
+    # ids (D-021): MCP_READER_SUBJECTS get `read`; MCP_WRITER_SUBJECTS get `read`, `write` and
+    # `metadata:write`. Anyone not listed is refused even with a valid AuthKit token.
     authkit_domain: str | None = None
     public_base_url: str | None = None
+    mcp_reader_subjects: str = ""
     mcp_writer_subjects: str = ""
 
     # Backblaze B2 (S3 API).

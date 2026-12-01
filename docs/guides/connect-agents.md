@@ -70,6 +70,6 @@ to call `ping`.
 | --- | --- |
 | Tool says the server needs authentication | Sign-in not done or token expired — re-authenticate |
 | Sign-in page errors about the client / registration | CIMD and DCR not enabled in WorkOS (`docs/runbooks/phase-2-setup.md` step 2) |
-| Signed in, but every call is 401 | Resource indicator missing in WorkOS, so the token's audience is not our `/mcp` URL (step 3) |
-| `ping` says it needs a scope | Only `read` is granted by default; write scopes come from `MCP_WRITER_SUBJECTS` |
+| Signed in, but every call is 401 | Your WorkOS user id is not on the allowlist (`MCP_READER_SUBJECTS` / `MCP_WRITER_SUBJECTS`, D-021), or the resource indicator is missing in WorkOS (runbook step 3) |
+| A tool says it needs a scope | Readers get `read` only; write scopes need `MCP_WRITER_SUBJECTS` |
 | First call times out | Render cold start; retry |

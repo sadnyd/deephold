@@ -4,6 +4,7 @@ import asyncio
 import time
 from typing import Any
 
+import httpx
 import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
@@ -13,7 +14,7 @@ from pydantic import SecretStr
 
 import api.main
 import api.mcp_server
-from api.mcp_server import READ, WorkOSTokenVerifier, scopes_for
+from api.mcp_server import READ, WorkOSTokenVerifier, require_scope, scopes_for
 from shared.config import Settings
 
 ISSUER = "https://example.authkit.app"
@@ -44,12 +45,19 @@ def make_token(**overrides: Any) -> str:
     return jwt.encode(claims, PRIVATE_KEY, algorithm="RS256")
 
 
-def verifier(writers: frozenset[str] = frozenset()) -> WorkOSTokenVerifier:
-    return WorkOSTokenVerifier(ISSUER, RESOURCE, writers, jwks_client=FakeJWKS())  # type: ignore[arg-type]
+READERS = frozenset({"user_123"})
 
 
-def verify(token: str, writers: frozenset[str] = frozenset()) -> AccessToken | None:
-    return asyncio.run(verifier(writers).verify_token(token))
+def verifier(
+    readers: frozenset[str] = READERS, writers: frozenset[str] = frozenset()
+) -> WorkOSTokenVerifier:
+    return WorkOSTokenVerifier(ISSUER, RESOURCE, readers, writers, jwks_client=FakeJWKS())  # type: ignore[arg-type]
+
+
+def verify(
+    token: str, readers: frozenset[str] = READERS, writers: frozenset[str] = frozenset()
+) -> AccessToken | None:
+    return asyncio.run(verifier(readers, writers).verify_token(token))
 
 
 # --- token verification ------------------------------------------------------------------------
@@ -65,7 +73,7 @@ def test_valid_token_gets_read_scope_only() -> None:
 
 
 def test_writer_subject_gets_all_scopes() -> None:
-    access = verify(make_token(), writers=frozenset({"user_123"}))
+    access = verify(make_token(), readers=frozenset(), writers=frozenset({"user_123"}))
     assert access is not None
     assert access.scopes == ["read", "write", "metadata:write"]
 
@@ -104,8 +112,39 @@ def test_hs256_token_is_rejected() -> None:
 
 
 def test_scopes_for() -> None:
-    assert scopes_for("a", frozenset({"b"})) == ["read"]
-    assert scopes_for("b", frozenset({"b"})) == ["read", "write", "metadata:write"]
+    readers, writers = frozenset({"r"}), frozenset({"w"})
+    assert scopes_for("r", readers, writers) == ["read"]
+    assert scopes_for("w", readers, writers) == ["read", "write", "metadata:write"]
+    assert scopes_for("x", readers, writers) is None
+
+
+def test_valid_token_for_unlisted_user_is_rejected() -> None:
+    # A real AuthKit user who is not on the allowlist (D-021).
+    assert verify(make_token(sub="user_stranger")) is None
+
+
+def test_empty_allowlist_refuses_everyone() -> None:
+    assert verify(make_token(), readers=frozenset(), writers=frozenset()) is None
+
+
+def test_alg_none_token_is_rejected() -> None:
+    unsigned = jwt.encode(
+        {"iss": ISSUER, "aud": RESOURCE, "sub": "user_123", "exp": int(time.time()) + 60},
+        key=None,
+        algorithm="none",
+    )
+    assert verify(unsigned) is None
+
+
+def test_require_scope_denies_missing_scope(monkeypatch: pytest.MonkeyPatch) -> None:
+    reader = AccessToken(token="t", client_id="c", scopes=[READ], subject="user_123")
+    monkeypatch.setattr(api.mcp_server, "get_access_token", lambda: reader)
+    assert require_scope(READ) is reader
+    with pytest.raises(PermissionError, match="write"):
+        require_scope("write")
+    monkeypatch.setattr(api.mcp_server, "get_access_token", lambda: None)
+    with pytest.raises(PermissionError):
+        require_scope(READ)
 
 
 # --- HTTP surface --------------------------------------------------------------------------------
@@ -138,10 +177,41 @@ def test_unauthenticated_mcp_request_is_refused_with_discovery_hint() -> None:
     assert f'resource_metadata="{BASE}/.well-known/oauth-protected-resource/mcp"' in challenge
 
 
-def test_invalid_bearer_token_is_refused() -> None:
+@pytest.mark.parametrize("method", ["GET", "POST", "DELETE"])
+def test_invalid_bearer_token_is_refused_for_every_method(method: str) -> None:
     with TestClient(api.main.create_app(mcp_settings())) as client:
-        response = client.post("/mcp", json={}, headers={"Authorization": "Bearer not-a-jwt"})
+        response = client.request(method, "/mcp", headers={"Authorization": "Bearer not-a-jwt"})
     assert response.status_code == 401
+
+
+@pytest.mark.parametrize(
+    ("payload", "status"),
+    [
+        ({"issuer": ISSUER, "authorization_endpoint": f"{ISSUER}/oauth2/authorize"}, 200),
+        ({"issuer": "https://evil.example"}, 502),
+    ],
+)
+def test_authorization_server_metadata_proxy_checks_issuer(
+    monkeypatch: pytest.MonkeyPatch, payload: dict[str, Any], status: int
+) -> None:
+    def fake_get(url: str, **_: Any) -> httpx.Response:
+        assert url == f"{ISSUER}/.well-known/oauth-authorization-server"
+        return httpx.Response(200, json=payload, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(api.main.httpx, "get", fake_get)
+    with TestClient(api.main.create_app(mcp_settings())) as client:
+        assert client.get("/.well-known/oauth-authorization-server").status_code == status
+
+
+def test_authorization_server_metadata_proxy_handles_non_json(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fake_get(url: str, **_: Any) -> httpx.Response:
+        return httpx.Response(200, text="<html>", request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(api.main.httpx, "get", fake_get)
+    with TestClient(api.main.create_app(mcp_settings())) as client:
+        assert client.get("/.well-known/oauth-authorization-server").status_code == 502
 
 
 @pytest.mark.parametrize(
