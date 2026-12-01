@@ -4,7 +4,7 @@ Short, current state only. History lives in git, `CHANGELOG.md` and `docs/phases
 
 ## Now
 
-- **Current phase:** 1 — Connectivity verification (Phase 0 done, D-016)
+- **Current phase:** 2 — MCP server and agent auth (Phases 0–1 done, D-016, D-019)
 - **Status:** Phase 1 complete; `/health/deep` green on API and worker; security review fixes deployed
 - **Blocked on:** nothing
 - **Next:** user approves the Phase 1 gate (`docs/phases/phase-1.md`) → Phase 2 (MCP + auth)
@@ -19,7 +19,7 @@ Short, current state only. History lives in git, `CHANGELOG.md` and `docs/phases
 - [x] [USER] `INTERNAL_API_TOKEN` + service keys in Render and GitHub `dev` (`docs/runbooks/phase-1-setup.md`)
 - [x] Deployed (`8df8bf6`); exit tests (Phase 0 + 1) green 3 runs in a row: 46591308070, 46591406641, 46591490083
 - [x] Independent verification + T3 security review; findings fixed; gate review in `docs/phases/phase-1.md`
-- [ ] [USER] Approve the Phase 1 gate
+- [x] [USER] Phase 1 gate approved (D-019)
 
 Phase 0: done and approved (D-016); report in `docs/phases/phase-0.md`.
 
