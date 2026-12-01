@@ -152,11 +152,14 @@ def build_mcp(
         title="Deephold data layer",
         instructions=(
             "Deephold stores the user's files and gives agents precise tools to find and read "
-            "them. Use `list_files` to browse, `find_files` to look a file up by name (exact, "
-            "prefix, glob, regex or fuzzy for misspellings) and `get_file` for one file's "
-            "metadata and processing status. Writers add files with `upload_file` and "
-            "soft-delete or restore them with `delete_file` / `restore_file`. "
-            "Content search arrives in later phases."
+            "them. Search inside files with `semantic_search` (by meaning: hybrid dense + BM25 "
+            "by default, or `mode` dense / sparse) and `keyword_search` (`bm25`, or `exact`, "
+            "`phrase`, `regex` for IDs and codes); narrow either with `scope`. Every hit has a "
+            "`locator`: pass it to `read` for the exact text, and quote with the locator. Use "
+            "`list_files` to browse, `find_files` to look a file up by name (exact, prefix, "
+            "glob, regex or fuzzy) and `get_file` for metadata, status and the outline of a "
+            "file. A file is searchable once its status is `indexed`. Writers add files with "
+            "`upload_file` and soft-delete or restore them with `delete_file` / `restore_file`."
         ),
         version=__version__,
         token_verifier=verifier,
