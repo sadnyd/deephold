@@ -2,6 +2,16 @@
 
 One section per phase. Newest first.
 
+## Phase 1 — 2026-12-01 (connectivity verification)
+
+**Added**
+- `/health/deep` on API and worker: real round trips to B2, Neon, Qdrant (dense + server-side BM25 hybrid), Voyage, Groq; API → worker round trip with `request_id` forwarded. Protected by `INTERNAL_API_TOKEN`; least-privilege keys per service (D-017, D-018).
+- JSON structured logs with `request_id`; Alembic with empty baseline, run on worker start.
+- Phase 1 exit test; exit tests also run daily.
+
+**Fixed (security review)**
+- Non-ASCII `Authorization` header returned 500 (now 401); Neon password / DB URLs scrubbed from errors; cleanup no longer masks errors; Alembic connect timeout.
+
 ## Phase 0 — 2026-12-01 (code complete, awaiting cloud setup)
 
 **Added**
