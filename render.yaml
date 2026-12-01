@@ -12,11 +12,34 @@ services:
     branch: main
     autoDeployTrigger: "off"
     buildCommand: pip install uv && uv sync --frozen --no-default-groups
-    startCommand: GIT_SHA=$RENDER_GIT_COMMIT .venv/bin/uvicorn api.main:app --host 0.0.0.0 --port $PORT
+    startCommand: GIT_SHA=$RENDER_GIT_COMMIT .venv/bin/uvicorn api.main:app --host 0.0.0.0 --port $PORT --no-access-log
     healthCheckPath: /health
     envVars:
       - key: APP_ENV
         value: dev
+      - key: WORKER_BASE_URL
+        value: https://deephold-worker-dev.onrender.com
+      # Secrets: values are set in the Render dashboard (sync: false keeps them out of the repo).
+      - key: INTERNAL_API_TOKEN
+        sync: false
+      - key: B2_ENDPOINT
+        sync: false
+      - key: B2_BUCKET
+        sync: false
+      - key: B2_KEY_ID
+        sync: false
+      - key: B2_APPLICATION_KEY
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: QDRANT_URL
+        sync: false
+      - key: QDRANT_API_KEY
+        sync: false
+      - key: VOYAGE_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
 
   # Ingestion worker (stages from Phase 3, parsing from Phase 4). Separate service so heavy files
   # never compete with agent tool calls for the API's 0.1 CPU / 512 MB.
@@ -28,8 +51,30 @@ services:
     branch: main
     autoDeployTrigger: "off"
     buildCommand: pip install uv && uv sync --frozen --no-default-groups --group workers
-    startCommand: GIT_SHA=$RENDER_GIT_COMMIT .venv/bin/uvicorn workers.app:app --host 0.0.0.0 --port $PORT
+    # Migrations run on every start; a failure is logged and shows up in /health/deep (alembic revision).
+    startCommand: (.venv/bin/alembic upgrade head || echo "alembic upgrade failed") && GIT_SHA=$RENDER_GIT_COMMIT .venv/bin/uvicorn workers.app:app --host 0.0.0.0 --port $PORT --no-access-log
     healthCheckPath: /health
     envVars:
       - key: APP_ENV
         value: dev
+      # Secrets: values are set in the Render dashboard (sync: false keeps them out of the repo).
+      - key: INTERNAL_API_TOKEN
+        sync: false
+      - key: B2_ENDPOINT
+        sync: false
+      - key: B2_BUCKET
+        sync: false
+      - key: B2_KEY_ID
+        sync: false
+      - key: B2_APPLICATION_KEY
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: QDRANT_URL
+        sync: false
+      - key: QDRANT_API_KEY
+        sync: false
+      - key: VOYAGE_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false

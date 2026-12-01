@@ -4,31 +4,23 @@ Short, current state only. History lives in git, `CHANGELOG.md` and `docs/phases
 
 ## Now
 
-- **Current phase:** 0 — Accounts, repository and deployment pipeline
-- **Status:** deploy pipeline live on Render (dev); exit test passed 3 runs in a row (2026-12-01)
-- **Blocked on:** nothing; all Phase 0 accounts exist (no card on any)
-- **Next:** user approves the Phase 0 gate (`docs/phases/phase-0.md`) → start Phase 1
+- **Current phase:** 1 — Connectivity verification (Phase 0 done, D-016)
+- **Status:** Phase 1 code on branch `phase-1`, CI green; not deployed yet
+- **Blocked on:** `[USER]` token and keys in Render/GitHub (`docs/runbooks/phase-1-setup.md`)
+- **Next:** merge `phase-1` → deploy → exit tests ×3 → verification → gate review
 
-## Phase 0 checklist
+## Phase 1 checklist
 
-- [x] Repo structure, `pyproject.toml`, `uv.lock`, lint/type/test config
-- [x] `api/` FastAPI app with `/health`; deployed to Render free web services (`render.yaml`, D-013)
-- [x] `workers/` FastAPI worker service with `/health`, deployed to Render (D-015)
-- [x] CI workflow; deploy-api (Render deploy hook); deploy-workers (Render deploy hook); exit-tests
-- [x] Codespaces devcontainer (cloud editing, no laptop runs)
-- [x] Unit tests pass; exit tests written (`tests/exit/test_phase_0.py`)
-- [x] [USER] Choose region (runbook step 1) → D-012: US East (no-card stack: D-011, D-013)
-- [x] [USER] Render Blueprint: `deephold-api-dev`, `deephold-worker-dev` live (runbook 2.2–2.3)
-- [x] [USER] Backblaze B2: bucket `deephold-storage` (private, US East), endpoint `s3.us-east-005.backblazeb2.com`, key `deephold-dev` (runbook 2.4)
-- [x] [USER] Neon: project `empty-dew-37212910`, AWS US East 1; branches `production` (prod) and `dev` (runbook 2.5)
-- [x] [USER] Qdrant Cloud: free cluster AWS us-east-1, `https://56f9a7c5-0345-42db-980f-3fbccc77db44.us-east-1-1.aws.cloud.qdrant.io` (runbook 2.6)
-- [x] [USER] WorkOS: staging environment, client ID `client_01M8QZJATWJ8W4SY36VKKZVEX4`; AuthKit setup in Phase 2 (runbook 2.7)
-- [x] [USER] Voyage AI and Groq API keys created, no payment method (runbook 2.8–2.9)
-- [x] [USER] Secrets and variables in GitHub (step 3)
-- [x] [USER] First deploy via GitHub Actions → Render (step 4)
-- [x] Exit test passes in the cloud 3 runs in a row, no skips (runs 46572550857, 46573302640, 46573380573)
-- [x] Independent verification passed; gate review written in `docs/phases/phase-0.md`
-- [ ] [USER] Approve the Phase 0 gate
+- [x] `/health/deep` on API: B2, Neon, Qdrant (dense + BM25 hybrid), Voyage, Groq, API → worker round trip (D-017)
+- [x] Same checks from inside the worker (`/health/deep`), plus `/internal/roundtrip`
+- [x] Alembic with empty baseline `0001`; worker runs `alembic upgrade head` on start
+- [x] JSON logs with `request_id`, forwarded API → worker via `X-Request-ID`
+- [x] Unit tests (no network) and `tests/exit/test_phase_1.py`; exit-tests also daily
+- [ ] [USER] `INTERNAL_API_TOKEN` + service keys in Render (both) and GitHub `dev` (`docs/runbooks/phase-1-setup.md`)
+- [ ] Merge to `main` → deploy → exit tests (Phase 0 + 1) green 3 runs in a row
+- [ ] Independent verification (T2) → gate review in `docs/phases/phase-1.md`
+
+Phase 0: done and approved (D-016); report in `docs/phases/phase-0.md`.
 
 ## Parked (later phases — do not build yet)
 

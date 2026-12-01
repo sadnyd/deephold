@@ -31,10 +31,10 @@ Exit test: a commit to `main` deploys both units; `GET /health` returns `ok` fro
 
 ### Phase 1 — Connectivity verification
 
-- [ ] `/health/deep`: one round trip per service with pass/fail and latency — B2 put/get/delete; Neon `SELECT 1` + scratch table; Qdrant scratch collection with dense + BM25, upsert, hybrid query, delete; API → worker call that writes to B2 and Neon; Voyage embed; Groq JSON completion.
-- [ ] Same checks from inside the worker service.
-- [ ] Alembic migrations with empty baseline.
-- [ ] Structured logging with `request_id` flowing API → workers.
+- [x] `/health/deep`: one round trip per service with pass/fail and latency — B2 put/get/delete; Neon `SELECT 1` + scratch table; Qdrant scratch collection with dense + BM25, upsert, hybrid query, delete; API → worker call that writes to B2 and Neon; Voyage embed; Groq JSON completion.
+- [x] Same checks from inside the worker service.
+- [x] Alembic migrations with empty baseline.
+- [x] Structured logging with `request_id` flowing API → workers.
 
 Exit test: `/health/deep` green from the API and from the worker, three runs in a row.
 
