@@ -1,5 +1,7 @@
-"""REST soft delete and restore (Phase 3, D-029): `DELETE /v1/files/{doc_id}` and
-`POST /v1/files/{doc_id}/restore`. Same AuthKit tokens and `write` scope as the upload API.
+"""REST file routes. Listing (D-035): `GET /v1/files` (`read` scope) for the hosted upload web
+app, the same catalog query as MCP `list_files` / `find_files` (scope-free, paged, token budget).
+Soft delete and restore (Phase 3, D-029): `DELETE /v1/files/{doc_id}` and
+`POST /v1/files/{doc_id}/restore`. Same AuthKit tokens as the upload API; these need `write`.
 """
 
 import logging
@@ -7,16 +9,17 @@ from collections.abc import Callable
 from typing import Annotated
 
 import anyio
-from fastapi import APIRouter, Depends, Path
+from fastapi import APIRouter, Depends, Path, Query
 from fastapi.responses import JSONResponse
 from mcp.server.auth.provider import AccessToken
 
 from api import file_tools
-from api.mcp_server import McpConfig, WorkOSTokenVerifier
-from api.uploads_api import bearer_writer
-from shared.catalog import Catalog, FileNotFound, PathInUse
+from api.mcp_server import READ, McpConfig, WorkOSTokenVerifier
+from api.uploads_api import bearer_scope, bearer_writer
+from shared.catalog import Catalog, FileNotFound, ListSort, PathInUse
 from shared.config import Settings
-from shared.models import FileCard
+from shared.models import FileCard, Page
+from shared.scope import ScopeError, clamp_budget
 
 log = logging.getLogger("api.files")
 
@@ -31,11 +34,46 @@ def files_router(
 ) -> APIRouter:
     router = APIRouter(prefix="/v1/files", tags=["files"])
     writer = Depends(bearer_writer(verifier, config))
+    reader = Depends(bearer_scope(verifier, config, READ))
+
+    def make_catalog() -> Catalog:
+        return (catalog_factory or file_tools.make_catalog_factory(settings))()
+
+    @router.get("", response_model=Page)
+    async def list_files(
+        _: Annotated[AccessToken, reader],
+        q: Annotated[
+            str | None,
+            Query(min_length=1, max_length=300, description="Fuzzy name search, best first."),
+        ] = None,
+        sort: ListSort = "updated",
+        page_size: Annotated[int, Query(ge=1, le=200)] = 50,
+        cursor: Annotated[str | None, Query(max_length=1000)] = None,
+        include_deleted: bool = False,
+    ) -> Page | JSONResponse:
+        """File cards from the catalog: newest first (or by path), or fuzzy-matched by name
+        when `q` is given (`sort` and `include_deleted` do not apply then)."""
+
+        def run() -> Page:
+            catalog = make_catalog()
+            budget = clamp_budget(None)
+            if q is not None:
+                return catalog.find_files(q, "fuzzy", "name", None, page_size, cursor, budget)
+            return catalog.list_files(None, sort, page_size, cursor, budget, include_deleted)
+
+        try:
+            return await anyio.to_thread.run_sync(run)
+        except ScopeError as exc:  # e.g. a malformed cursor
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        except file_tools.ToolError as exc:  # not configured
+            return JSONResponse({"error": str(exc)}, status_code=503)
+        except Exception as exc:
+            log.error("file listing failed", extra={"fields": {"error": type(exc).__name__}})
+            return JSONResponse({"error": "file catalog unavailable"}, status_code=503)
 
     async def change(doc_id: str, actor: str, deleted: bool) -> FileCard | JSONResponse:
         def run() -> FileCard:
-            catalog = (catalog_factory or file_tools.make_catalog_factory(settings))()
-            return catalog.set_deleted(doc_id, actor, deleted)
+            return make_catalog().set_deleted(doc_id, actor, deleted)
 
         try:
             return await anyio.to_thread.run_sync(run)

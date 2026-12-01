@@ -2,6 +2,13 @@
 
 One section per phase. Newest first.
 
+## Unreleased — hosted web app (D-035)
+
+**Added**
+- `web/`: static upload + file-browser site for Vercel (AuthKit sign-in as a second CIMD client, fuzzy search, sort, show deleted, paging).
+- `GET /v1/files` (`read` scope): catalog listing or fuzzy name search for the site.
+- `WEB_APP_URL` setting: CORS for that origin only; the token pass-through accepts its redirect.
+
 ## Phase 3 — 2026-12-01 (store and find files)
 
 **Added**
