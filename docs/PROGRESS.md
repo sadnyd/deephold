@@ -6,8 +6,8 @@ Short, current state only. History lives in git, `CHANGELOG.md` and `docs/phases
 
 - **Current phase:** 2 — MCP server and agent auth (Phases 0–1 done, D-016, D-019)
 - **Status:** Phase 2 deployed; `/mcp` live, unauthenticated requests refused (401); exit tests 3/3
-- **Blocked on:** `[USER]` sign in from two agent tools and call `ping` (`docs/guides/connect-agents.md`)
-- **Next:** AuthKit domain → deploy → exit tests ×3 → sign in from two tools → review → gate
+- **Blocked on:** nothing
+- **Next:** T3 security review → Phase 2 gate review
 
 ## Phase 2 checklist
 
@@ -19,7 +19,7 @@ Short, current state only. History lives in git, `CHANGELOG.md` and `docs/phases
 - [x] Unit tests incl. full initialize → tools/list → ping over HTTP; `tests/exit/test_phase_2.py`
 - [x] [USER] WorkOS: AuthKit `artistic-peacock-83-staging.authkit.app`; CIMD + DCR on (verified in metadata); resource indicator set
 - [x] Deployed (`2aac382`); exit tests (Phases 0–2, 6 tests) green 3 runs in a row: 46594322432, 46594434469, 46594517307
-- [ ] [USER] Two agent tools sign in, list tools, call `ping`
+- [x] [USER] Two agent tools signed in and called `ping` (2026-12-01): Google Antigravity (registered via CIMD) + a second tool; token passed iss/aud/exp; scopes `read`
 - [ ] T3 security review → gate review in `docs/phases/phase-2.md`
 
 Phases 0–1: done and approved (D-016, D-019); reports in `docs/phases/`.
