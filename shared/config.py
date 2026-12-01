@@ -1,22 +1,60 @@
 """Runtime configuration, loaded once from environment variables.
 
-Phase 0 only needs the environment name and build metadata. Service credentials
-(B2, Neon, Qdrant, Voyage, Groq, WorkOS) are added in Phase 1, read from Render
-environment variables via environment variables. Never hard-code secrets here.
+Values come from Render environment variables (API and worker services) or GitHub secrets (CI).
+Secrets are `SecretStr` so they never appear in reprs or logs. Empty strings count as unset.
+Never hard-code secrets here.
 """
 
 from functools import lru_cache
 from typing import Literal
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", env_ignore_empty=True)
 
     app_env: Literal["dev", "prod"] = "dev"
     git_sha: str = "unknown"
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+
+    # Shared secret: protects /health/deep and authenticates API → worker calls.
+    internal_api_token: SecretStr | None = None
+    # Public URL of the worker service, used by the API (not a secret).
+    worker_base_url: str | None = None
+
+    # Backblaze B2 (S3 API).
+    b2_endpoint: str | None = None
+    b2_bucket: str | None = None
+    b2_key_id: str | None = None
+    b2_application_key: SecretStr | None = None
+
+    # Neon Postgres (dev branch connection string, pooled).
+    database_url: SecretStr | None = None
+
+    # Qdrant Cloud.
+    qdrant_url: str | None = None
+    qdrant_api_key: SecretStr | None = None
+
+    # Voyage AI (embeddings) and Groq (tagging LLM).
+    voyage_api_key: SecretStr | None = None
+    voyage_model: str = "voyage-4-lite"
+    groq_api_key: SecretStr | None = None
+    groq_model: str = "openai/gpt-oss-120b"
+
+    def secret_values(self) -> list[str]:
+        """Every configured secret value, so error messages can be scrubbed before returning."""
+        secrets = [
+            self.internal_api_token,
+            self.b2_application_key,
+            self.database_url,
+            self.qdrant_api_key,
+            self.voyage_api_key,
+            self.groq_api_key,
+        ]
+        values = [s.get_secret_value() for s in secrets if s is not None]
+        return [v for v in values if len(v) >= 6]
 
 
 @lru_cache

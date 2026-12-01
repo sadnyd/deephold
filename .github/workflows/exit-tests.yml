@@ -9,6 +9,9 @@ on:
     types: [completed]
     branches: [main]
   workflow_dispatch:
+  # Daily run keeps the free Qdrant cluster and Neon active and catches drift (D-017).
+  schedule:
+    - cron: "17 6 * * *"
 
 permissions:
   contents: read
@@ -20,13 +23,14 @@ concurrency:
 
 jobs:
   exit:
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: dev
     env:
       API_BASE_URL: ${{ vars.API_BASE_URL_DEV }}
       WORKER_BASE_URL: ${{ vars.WORKER_BASE_URL_DEV }}
+      INTERNAL_API_TOKEN: ${{ secrets.INTERNAL_API_TOKEN }}
     steps:
       - uses: actions/checkout@v7
 
@@ -53,5 +57,5 @@ jobs:
           tests = sum(int(s.get("tests", 0)) for s in suites)
           print(f"exit tests: {tests} run, {skipped} skipped")
           if tests == 0 or skipped:
-              sys.exit("Exit tests must run with no skips; check API_BASE_URL_DEV and WORKER_BASE_URL_DEV.")
+              sys.exit("Exit tests must run with no skips; check API_BASE_URL_DEV, WORKER_BASE_URL_DEV and the INTERNAL_API_TOKEN secret.")
           PY
