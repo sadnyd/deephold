@@ -236,3 +236,89 @@ def mixed_set(marker: str) -> list[Sample]:
         ),
         Sample("Q3 Vendor Invoice.pdf", text_pdf(EN, marker + "-inv"), pdf, {"page_count": 1}),
     ]
+
+
+# --- Phase 4 ----------------------------------------------------------------------------------
+
+DECK_SECTIONS = {
+    "Opening": [1, 2],
+    "Results": [3, 4, 5, 6],
+    "Electrification": [7, 8, 9],
+    "Appendix": [10],
+}
+
+
+def deck_slides(marker: str) -> list[dict[str, Any]]:
+    """Title, bullets and notes of the Phase 4 deck; slide 7 is the one the exit test reads."""
+    slides = []
+    for n in range(1, 11):
+        slides.append(
+            {
+                "title": f"Slide {n} title {marker}",
+                "bullets": [f"Point {n}.{i} for run {marker}" for i in (1, 2)],
+                "notes": f"Speaker notes for slide {n}, run {marker}.",
+            }
+        )
+    slides[6] = {
+        "title": f"Fleet Electrification {marker}",
+        "bullets": [
+            "Phase 1: 120 electric light trucks in Bengaluru and Pune",
+            "Open question: battery leasing vs ownership",
+        ],
+        "notes": f"Slide 7 decision ({marker}): choose leasing or ownership before 15 January.",
+    }
+    return slides
+
+
+def deck_with_sections(marker: str) -> bytes:
+    """A real 10-slide PPTX (python-pptx) with speaker notes and PowerPoint sections."""
+    import io
+
+    from lxml import etree
+    from pptx import Presentation
+
+    prs = Presentation()
+    for spec in deck_slides(marker):
+        slide = prs.slides.add_slide(prs.slide_layouts[1])
+        slide.shapes.title.text = spec["title"]
+        body = slide.placeholders[1].text_frame
+        body.text = spec["bullets"][0]
+        for bullet in spec["bullets"][1:]:
+            body.add_paragraph().text = bullet
+        slide.notes_slide.notes_text_frame.text = spec["notes"]
+    ids = [s.slide_id for s in prs.slides]
+    p = "http://schemas.openxmlformats.org/presentationml/2006/main"
+    p14 = "http://schemas.microsoft.com/office/powerpoint/2010/main"
+    sections = "".join(
+        f'<p14:section name="{name}" id="{{0000000{i}-0000-0000-0000-000000000000}}">'
+        "<p14:sldIdLst>"
+        + "".join(f'<p14:sldId id="{ids[n - 1]}"/>' for n in numbers)
+        + "</p14:sldIdLst></p14:section>"
+        for i, (name, numbers) in enumerate(DECK_SECTIONS.items(), 1)
+    )
+    ext = (
+        f'<p:extLst xmlns:p="{p}"><p:ext uri="{{521415D9-36F7-43E2-AB2F-B90AF26B5E84}}">'
+        f'<p14:sectionLst xmlns:p14="{p14}">{sections}</p14:sectionLst></p:ext></p:extLst>'
+    )
+    prs.part._element.append(etree.fromstring(ext))
+    out = io.BytesIO()
+    prs.save(out)
+    return out.getvalue()
+
+
+def scanned_pdf(lines: list[str]) -> bytes:
+    """An image-only PDF (no text layer): large rendered text, as a scanner would produce."""
+    import io
+
+    from PIL import Image, ImageDraw, ImageFont
+
+    image = Image.new("L", (1700, 2200), 255)
+    draw = ImageDraw.Draw(image)
+    font = ImageFont.load_default(size=64)
+    y = 200
+    for line in lines:
+        draw.text((150, y), line, fill=0, font=font)
+        y += 140
+    out = io.BytesIO()
+    image.save(out, format="PDF", resolution=200)
+    return out.getvalue()
