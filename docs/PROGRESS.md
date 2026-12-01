@@ -5,22 +5,23 @@ Short, current state only. History lives in git, `CHANGELOG.md` and `docs/phases
 ## Now
 
 - **Current phase:** 5 — chunk, index and search (Phases 0–4 done, D-016, D-019, D-025, D-034, D-039)
-- **Status:** Phase 4 done (`docs/phases/phase-4.md`). Phase 5 design and golden set drafted, awaiting approval
-- **Blocked on:** [USER] approval of `docs/phases/phase-5-design.md` and `evals/golden.json`
+- **Status:** Phase 4 done (`docs/phases/phase-4.md`). Phase 5 built on branch `phase-5` (276 unit tests; T3 review: nothing critical, 8 important fixed); not deployed — needs the [USER] keys first
+- **Blocked on:** nothing
 - **Side track (D-035, user request):** hosted web app on Vercel (`web/`) with sign-in and a stored-files list; API `GET /v1/files` + CORS for `WEB_APP_URL`. Merged to `main` (PRs #8, #9); [USER] setup in `docs/runbooks/web-app-setup.md` (Vercel project, `WEB_APP_URL` on Render, B2 CORS); T3 auth review done (no high/medium, lows fixed); then a live sign-in check
 - **Next:** on approval: chunker + collections (parallel) → stage 5 → search tools → evals and exit test
 
 ## Phase 5 checklist (`‖` = parallel; design `docs/phases/phase-5-design.md`)
 
-- [ ] [USER] Approve the Phase 5 design (chunks, collections, RRF, scope) and the golden set `evals/golden.json` (20 questions; edit freely)
-- [ ] [USER] Only if Voyage's no-card rate limit (~3 req/min) blocks search: add a payment method in Voyage (grant stays free) or accept MiniLM
-- [ ] T3 Design approval → D-040; update design.md
-- [ ] T2 Stage 4 chunker + `chunks` table (migration 0005, also trigram index on `blocks.text`) ‖
-- [ ] T2 Qdrant `{env}_chunks` / `{env}_files` collections, payload indexes, int8 quantisation ‖
-- [ ] T2 Stage 5: Voyage embedding with a rate limiter, BM25 via Qdrant inference, upsert, old-version cleanup, delete/restore flags
-- [ ] T3 `semantic_search` (dense/sparse/hybrid, weighted RRF, per-method scores) + scope pre-filter
-- [ ] T2 `keyword_search` (bm25 in Qdrant; exact/phrase/regex in Postgres), file and chunk level
-- [ ] T2 `evals/run.py` recall@5 per mode; `tests/exit/test_phase_5.py` (recall ≥ 15/20, scope never leaks)
+- [x] [USER] Phase 5 design and golden set approved (D-040)
+- [ ] [USER] Before merging Phase 5: `VOYAGE_API_KEY` on Render `deephold-api-dev`; GitHub `dev`: variable `QDRANT_URL`, secrets `QDRANT_API_KEY`, `VOYAGE_API_KEY` (`docs/runbooks/phase-5-setup.md`)
+- [ ] [USER] Only if Voyage's no-card rate limit (~3 req/min) blocks search: add a payment method in Voyage (grant stays free)
+- [x] T3 Design approval → D-040
+- [x] T2 Stage 4 chunker + `chunks` table (migration 0005: trigram index on `blocks.text`, query-embedding cache, backfill of `chunk` jobs); checked on all 19 samples (≤ 512 tokens, exact rebuild, full coverage)
+- [x] T2 Qdrant `{env}_chunks` / `{env}_files` (`shared/vectors.py`), created on first use with payload indexes and int8 quantisation
+- [x] T2 Stage 5 (`workers/stage5.py`, `shared/embeddings.py`): Voyage with a rate limiter, BM25 via Qdrant inference, copies reuse vectors, old-version cleanup, delete/restore flag
+- [x] T3 `semantic_search` + scope pre-filter (`shared/search.py`, `api/search_tools.py`)
+- [x] T2 `keyword_search` (bm25 in Qdrant; exact/phrase/regex in Postgres)
+- [~] T2 `evals/run.py` recall@5 per mode; `tests/exit/test_phase_5.py` (recall ≥ 15/20, scope never leaks, exact IDs, deleted never shown) — written; nothing run against Qdrant/Voyage yet
 - [ ] T3 Fresh-agent verification + review; Phase 5 report; gate decision (embedding model and vector size)
 
 ## Parked (later phases — do not build yet)

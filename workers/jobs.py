@@ -28,7 +28,14 @@ from typing import Any
 from shared.config import Settings
 from shared.db import transaction
 from shared.health import scrub
-from shared.reprocess import PARSE_STAGE, STAGE_FROM
+from shared.reprocess import (
+    CHUNK_STAGE,
+    INDEX_STAGE,
+    NEXT_STAGE,
+    PARSE_STAGE,
+    STAGE_FROM,
+    STAGE_TO,
+)
 from shared.uploads import METADATA_STAGE
 from workers.stage1 import UnreadableFile, extract
 from workers.stage2 import (
@@ -39,6 +46,8 @@ from workers.stage2 import (
     parse_file,
     unit_kind_for,
 )
+from workers.stage4 import Chunk, SrcBlock, SrcUnit, build_chunks
+from workers.stage5 import Embedder, IndexInput, Store, run_index
 
 log = logging.getLogger("workers.jobs")
 
@@ -76,6 +85,8 @@ class VersionToProcess:
     kind: str | None = None
     encrypted: bool = False
     page_count: int | None = None
+    dedup_of_doc_id: str | None = None
+    dedup_of_version: int | None = None
 
 
 class JobQueue:
@@ -109,7 +120,9 @@ class JobQueue:
                 WHERE ((v.doc_id = dead.doc_id AND v.version = dead.version)
                        OR (v.dedup_of_doc_id = dead.doc_id AND v.dedup_of_version = dead.version))
                   AND v.status = CASE dead.stage WHEN 'metadata' THEN 'uploaded'
-                                                 WHEN 'parse' THEN 'metadata_extracted' END
+                                                 WHEN 'parse' THEN 'metadata_extracted'
+                                                 WHEN 'chunk' THEN 'parsed'
+                                                 WHEN 'index' THEN 'chunked' END
                 """,
                 {"why": LEASE_EXHAUSTED, "lease": LEASE_S},
             )
@@ -142,7 +155,8 @@ class JobQueue:
                        v.file_meta ->> 'kind' AS kind,
                        coalesce((v.file_meta ->> 'encrypted')::boolean, false) AS encrypted,
                        CASE WHEN v.file_meta ->> 'page_count' ~ '^[0-9]{1,6}$'
-                            THEN (v.file_meta ->> 'page_count')::integer END AS page_count
+                            THEN (v.file_meta ->> 'page_count')::integer END AS page_count,
+                       v.dedup_of_doc_id, v.dedup_of_version
                 FROM document_versions v JOIN documents d ON d.doc_id = v.doc_id
                 WHERE v.doc_id = %(doc_id)s AND v.version = %(version)s
                 """,
@@ -273,16 +287,185 @@ class JobQueue:
                         """,
                         rows,
                     )
-                cur.execute(
+                self._advance(cur, job)
+            self._close(cur, job, "done", None, self.worker_id)
+
+    @staticmethod
+    def _advance(cur: Any, job: Job, copies: list[str] | None = None) -> None:
+        """Move the version (and copies waiting at the same status; with `copies`, only those)
+        to the stage's result and queue the next stage for the version itself."""
+        key = {"doc_id": job.doc_id, "version": job.version}
+        cur.execute(
+            """
+            UPDATE document_versions
+            SET status = %(to)s, status_at = now(), failed_stage = NULL, error = NULL
+            WHERE ((doc_id = %(doc_id)s AND version = %(version)s)
+                   OR (dedup_of_doc_id = %(doc_id)s AND dedup_of_version = %(version)s
+                       AND (%(copies)s::text[] IS NULL OR doc_id = ANY(%(copies)s::text[]))))
+              AND status = %(from)s
+            RETURNING doc_id
+            """,
+            {**key, "from": STAGE_FROM[job.stage], "to": STAGE_TO[job.stage], "copies": copies},
+        )
+        moved = any(r["doc_id"] == job.doc_id for r in cur.fetchall())
+        nxt = NEXT_STAGE.get(job.stage)
+        if moved and nxt is not None:
+            cur.execute(
+                """
+                INSERT INTO ingestion_jobs (doc_id, version, stage)
+                VALUES (%(doc_id)s, %(version)s, %(stage)s)
+                ON CONFLICT (doc_id, version, stage) DO UPDATE
+                SET status = 'queued', attempts = 0, run_after = now(), last_error = NULL,
+                    locked_by = NULL, locked_at = NULL, updated_at = now()
+                WHERE ingestion_jobs.status IN ('done', 'failed')
+                """,
+                {**key, "stage": nxt},
+            )
+
+    def _holds_lease(self, cur: Any, job: Job) -> bool:
+        cur.execute(
+            "SELECT 1 FROM ingestion_jobs WHERE job_id = %(job_id)s AND locked_by = %(me)s"
+            " FOR UPDATE",
+            {"job_id": job.job_id, "me": self.worker_id},
+        )
+        return cur.fetchone() is not None
+
+    def load_parsed(
+        self, doc_id: str, version: int
+    ) -> tuple[str, list[dict[str, Any]], list[dict[str, Any]]]:
+        """File title, units and blocks of a parsed version (for chunking and indexing)."""
+        key = {"doc_id": doc_id, "version": version}
+        with self._tx() as cur:
+            cur.execute(
+                """
+                SELECT coalesce(nullif(v.file_meta ->> 'title', ''), d.name) AS title
+                FROM document_versions v JOIN documents d ON d.doc_id = v.doc_id
+                WHERE v.doc_id = %(doc_id)s AND v.version = %(version)s
+                """,
+                key,
+            )
+            row = cur.fetchone()
+            cur.execute(
+                "SELECT ord, unit_id, kind, title, meta FROM units"
+                " WHERE doc_id = %(doc_id)s AND version = %(version)s ORDER BY ord",
+                key,
+            )
+            units = cur.fetchall()
+            cur.execute(
+                "SELECT unit_ord, block_no, seq, kind, text, section_label FROM blocks"
+                " WHERE doc_id = %(doc_id)s AND version = %(version)s ORDER BY seq",
+                key,
+            )
+            blocks = cur.fetchall()
+        return (str(row["title"]) if row else doc_id), units, blocks
+
+    def finish_chunk(self, job: Job, chunks: list[Chunk]) -> None:
+        key = {"doc_id": job.doc_id, "version": job.version}
+        with self._tx() as cur:
+            if not self._holds_lease(cur, job):
+                return
+            cur.execute(
+                "DELETE FROM chunks WHERE doc_id = %(doc_id)s AND version = %(version)s", key
+            )
+            if chunks:
+                cur.executemany(
                     """
-                    UPDATE document_versions
-                    SET status = 'parsed', status_at = now(), failed_stage = NULL, error = NULL
-                    WHERE ((doc_id = %(doc_id)s AND version = %(version)s)
-                           OR (dedup_of_doc_id = %(doc_id)s AND dedup_of_version = %(version)s))
-                      AND status = 'metadata_extracted'
+                    INSERT INTO chunks (chunk_id, doc_id, version, ord, unit_ord, block_from,
+                                        block_to, seq_from, seq_to, char_from, char_to,
+                                        context_header, tokens, text_hash)
+                    VALUES (%(chunk_id)s, %(doc_id)s, %(version)s, %(ord)s, %(unit_ord)s,
+                            %(block_from)s, %(block_to)s, %(seq_from)s, %(seq_to)s,
+                            %(char_from)s, %(char_to)s, %(context_header)s, %(tokens)s,
+                            %(text_hash)s)
                     """,
-                    key,
+                    [
+                        {
+                            **key,
+                            "chunk_id": c.chunk_id,
+                            "ord": c.ord,
+                            "unit_ord": c.unit_ord,
+                            "block_from": c.block_from,
+                            "block_to": c.block_to,
+                            "seq_from": c.seq_from,
+                            "seq_to": c.seq_to,
+                            "char_from": c.char_from,
+                            "char_to": c.char_to,
+                            "context_header": c.context_header,
+                            "tokens": c.tokens,
+                            "text_hash": c.text_hash,
+                        }
+                        for c in chunks
+                    ],
                 )
+            self._advance(cur, job)
+            self._close(cur, job, "done", None, self.worker_id)
+
+    def load_for_index(self, doc_id: str, version: int, only: str | None = None) -> IndexInput:
+        """Chunks, units and blocks of a (source) version, and the files to write points for:
+        the version itself and its live copies, or just `only` (one copy)."""
+        key = {"doc_id": doc_id, "version": version}
+        title, units, blocks = self.load_parsed(doc_id, version)
+        with self._tx() as cur:
+            cur.execute(
+                """
+                SELECT c.*, u.unit_id, u.kind AS unit_kind FROM chunks c
+                JOIN units u ON u.doc_id = c.doc_id AND u.version = c.version AND u.ord = c.unit_ord
+                WHERE c.doc_id = %(doc_id)s AND c.version = %(version)s ORDER BY c.ord
+                """,
+                key,
+            )
+            chunks = cur.fetchall()
+            cur.execute(
+                """
+                SELECT d.doc_id, d.workspace_id, d.path, d.name, v.version,
+                       v.file_meta ->> 'language' AS language
+                FROM documents d JOIN document_versions v
+                  ON v.doc_id = d.doc_id AND v.version = d.latest_version
+                WHERE d.deleted_at IS NULL
+                  AND ((v.doc_id = %(doc_id)s AND v.version = %(version)s)
+                       OR (v.dedup_of_doc_id = %(doc_id)s AND v.dedup_of_version = %(version)s))
+                  AND (%(only)s::text IS NULL OR d.doc_id = %(only)s)
+                """,
+                {**key, "only": only},
+            )
+            files = cur.fetchall()
+        return IndexInput(title=title, units=units, blocks=blocks, chunks=chunks, files=files)
+
+    def finish_copy_index(self, job: Job, indexed: list[str]) -> None:
+        with self._tx() as cur:
+            if not self._holds_lease(cur, job):
+                return
+            if job.doc_id in indexed:
+                cur.execute(
+                    "UPDATE document_versions SET status = 'indexed', status_at = now()"
+                    " WHERE doc_id = %(doc_id)s AND version = %(version)s"
+                    " AND status = 'chunked'",
+                    {"doc_id": job.doc_id, "version": job.version},
+                )
+            self._close(cur, job, "done", None, self.worker_id)
+
+    def finish_index(self, job: Job, indexed: list[str]) -> None:
+        """`indexed`: doc_ids whose points were written. Copies made while this job ran are not
+        among them: they get their own index job (vectors are reused)."""
+        key = {"doc_id": job.doc_id, "version": job.version}
+        with self._tx() as cur:
+            if not self._holds_lease(cur, job):
+                return
+            if job.doc_id in indexed:
+                self._advance(cur, job, copies=[d for d in indexed if d != job.doc_id])
+            cur.execute(
+                """
+                INSERT INTO ingestion_jobs (doc_id, version, stage)
+                SELECT v.doc_id, v.version, 'index' FROM document_versions v
+                WHERE v.dedup_of_doc_id = %(doc_id)s AND v.dedup_of_version = %(version)s
+                  AND v.status = 'chunked' AND NOT (v.doc_id = ANY(%(indexed)s))
+                ON CONFLICT (doc_id, version, stage) DO UPDATE
+                SET status = 'queued', attempts = 0, run_after = now(), last_error = NULL,
+                    locked_by = NULL, locked_at = NULL, updated_at = now()
+                WHERE ingestion_jobs.status IN ('done', 'failed')
+                """,
+                {**key, "indexed": indexed},
+            )
             self._close(cur, job, "done", None, self.worker_id)
 
     def retry_or_fail(self, job: Job, error: str, permanent: bool) -> bool:
@@ -433,9 +616,10 @@ class Runner:
         secrets: Callable[[], list[str]],
         put: Callable[[str, bytes, str], None] | None = None,
         ocr: OcrHook | None = None,
+        index: tuple[Embedder, Store] | None = None,
     ) -> None:
         self.queue, self.download, self.secrets = queue, download, secrets
-        self.put, self.ocr = put, ocr
+        self.put, self.ocr, self.index = put, ocr, index
         self._lock = threading.Lock()
         self._thread: threading.Thread | None = None
 
@@ -471,7 +655,20 @@ class Runner:
             version = self.queue.version(job)
             if version is None:
                 raise PermanentError("version not found")
-            if version.status != STAGE_FROM[job.stage]:
+            copy = version.dedup_of_doc_id is not None and version.dedup_of_version is not None
+            if copy and job.stage == INDEX_STAGE:
+                # A copy made after its source was indexed: write its points from the source's.
+                if self.index is None:
+                    raise RuntimeError("search index not configured")
+                src_doc, src_ver = str(version.dedup_of_doc_id), int(version.dedup_of_version or 0)
+                data = self.queue.load_for_index(src_doc, src_ver, only=job.doc_id)
+                embed, store = self.index
+                fields["chunks"] = run_index(job.doc_id, job.version, data, embed, store, src_doc)
+                self.queue.finish_copy_index(job, [f["doc_id"] for f in data.files])
+                log.info("stage done", extra={"fields": fields})
+                return
+            rerun_index = job.stage == INDEX_STAGE and version.status == "indexed"
+            if version.status != STAGE_FROM[job.stage] and not rerun_index:
                 # Reprocessed or already advanced since this job was queued: nothing to do.
                 self.queue.finish_parse(job, None)
                 log.info("stage skipped", extra={"fields": {**fields, "status": version.status}})
@@ -479,6 +676,37 @@ class Runner:
             if job.stage == METADATA_STAGE:
                 mime, meta = run_metadata_stage(version, self.download)
                 self.queue.finish_metadata(job, mime, meta)
+            elif job.stage == CHUNK_STAGE:
+                title, units, blocks = self.queue.load_parsed(job.doc_id, job.version)
+                chunks = build_chunks(
+                    job.doc_id,
+                    job.version,
+                    title,
+                    [
+                        SrcUnit(u["ord"], u["unit_id"], u["kind"], u["title"], u["meta"] or {})
+                        for u in units
+                    ],
+                    [
+                        SrcBlock(
+                            b["unit_ord"],
+                            b["block_no"],
+                            b["seq"],
+                            b["kind"],
+                            b["text"],
+                            b["section_label"],
+                        )
+                        for b in blocks
+                    ],
+                )
+                self.queue.finish_chunk(job, chunks)
+                fields["chunks"] = len(chunks)
+            elif job.stage == INDEX_STAGE:
+                if self.index is None:
+                    raise RuntimeError("search index not configured")
+                embed, store = self.index
+                data = self.queue.load_for_index(job.doc_id, job.version)
+                fields["chunks"] = run_index(job.doc_id, job.version, data, embed, store)
+                self.queue.finish_index(job, [f["doc_id"] for f in data.files])
             else:
                 if self.put is None:
                     raise RuntimeError("blob store cannot write")
@@ -527,4 +755,16 @@ def make_runner(settings: Settings) -> Runner | None:
             settings.llama_cloud_api_key.get_secret_value(), settings.llamaparse_tier
         )
         ocr = make_ocr_hook(client, lambda credits, pages: queue.reserve_ocr(credits, pages, cap))
-    return Runner(queue, blobs.download_to, settings.secret_values, blobs.put, ocr)
+    index = None
+    if settings.voyage_api_key is not None and settings.qdrant_url and settings.qdrant_api_key:
+        from shared.embeddings import CachedEmbedder, EmbeddingCache, VoyageClient, shared_limiter
+        from shared.vectors import VectorStore
+
+        voyage = VoyageClient(
+            settings.voyage_api_key.get_secret_value(),
+            settings.voyage_model,
+            shared_limiter(settings.voyage_rpm, settings.voyage_tpm),
+        )
+        cache = EmbeddingCache(settings.database_url.get_secret_value())
+        index = (CachedEmbedder(voyage, cache), VectorStore(settings))
+    return Runner(queue, blobs.download_to, settings.secret_values, blobs.put, ocr, index)

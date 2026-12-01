@@ -1,6 +1,6 @@
 # Phase 5 design — chunks, indexes and search (for approval)
 
-Status: **proposal, awaiting user approval** (T3). Covers plan.md Phase 5 and design.md §Indexes,
+Status: **approved 2026-12-01 (D-040)** (T3). Covers plan.md Phase 5 and design.md §Indexes,
 §Agent tool surface. Differences from design.md are marked **Δ**; on approval they go into
 design.md and DECISIONS (D-040).
 

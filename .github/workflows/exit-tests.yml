@@ -25,7 +25,7 @@ jobs:
   exit:
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30  # first Phase 5 run embeds queries under Voyage's no-card rate limit
     environment: dev
     env:
       API_BASE_URL: ${{ vars.API_BASE_URL_DEV }}
@@ -40,6 +40,10 @@ jobs:
       B2_APPLICATION_KEY: ${{ secrets.B2_APPLICATION_KEY }}
       # Phase 4: LlamaParse fallback (D-014).
       LLAMA_CLOUD_API_KEY: ${{ secrets.LLAMA_CLOUD_API_KEY }}
+      # Phase 5: search runs the same service the MCP tools use (D-040).
+      QDRANT_URL: ${{ vars.QDRANT_URL }}
+      QDRANT_API_KEY: ${{ secrets.QDRANT_API_KEY }}
+      VOYAGE_API_KEY: ${{ secrets.VOYAGE_API_KEY }}
     steps:
       - uses: actions/checkout@v7
 

@@ -26,6 +26,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from starlette.applications import Starlette
 
 from api.file_tools import register_delete_tools, register_file_tools, register_upload_tool
+from api.search_tools import register_search_tools
 from shared import __version__
 from shared.config import Settings
 
@@ -197,6 +198,7 @@ def build_mcp(
     register_file_tools(server, settings, lambda: require_scope(READ))
     register_upload_tool(server, settings, lambda: require_scope(WRITE))
     register_delete_tools(server, settings, lambda: require_scope(WRITE))
+    register_search_tools(server, settings, lambda: require_scope(READ))
 
     app = server.streamable_http_app(
         streamable_http_path="/mcp",

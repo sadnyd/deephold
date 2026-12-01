@@ -15,16 +15,33 @@ from shared.db import transaction
 from shared.uploads import METADATA_STAGE
 
 PARSE_STAGE = "parse"
-# The status a version must be at for a stage to run (and to apply its result).
-STAGE_FROM = {METADATA_STAGE: "uploaded", PARSE_STAGE: "metadata_extracted"}
-STAGE_ORDER = [METADATA_STAGE, PARSE_STAGE]
+CHUNK_STAGE = "chunk"
+INDEX_STAGE = "index"
+# The status a version must be at for a stage to run (and to apply its result). Until tagging
+# exists (Phase 6) chunking follows parsing directly (D-040).
+STAGE_FROM = {
+    METADATA_STAGE: "uploaded",
+    PARSE_STAGE: "metadata_extracted",
+    CHUNK_STAGE: "parsed",
+    INDEX_STAGE: "chunked",
+}
+STAGE_TO = {
+    METADATA_STAGE: "metadata_extracted",
+    PARSE_STAGE: "parsed",
+    CHUNK_STAGE: "chunked",
+    INDEX_STAGE: "indexed",
+}
+NEXT_STAGE = {METADATA_STAGE: PARSE_STAGE, PARSE_STAGE: CHUNK_STAGE, CHUNK_STAGE: INDEX_STAGE}
+STAGE_ORDER = [METADATA_STAGE, PARSE_STAGE, CHUNK_STAGE, INDEX_STAGE]
 # Statuses from which each stage may be re-run: the stage before it must have finished.
 _DONE_BEFORE = {
     METADATA_STAGE: {"uploaded", "metadata_extracted", "parsed", "tagged", "chunked", "indexed"},
     PARSE_STAGE: {"metadata_extracted", "parsed", "tagged", "chunked", "indexed"},
+    CHUNK_STAGE: {"parsed", "tagged", "chunked", "indexed"},
+    INDEX_STAGE: {"chunked", "indexed"},
 }
 
-Stage = Literal["metadata", "parse"]
+Stage = Literal["metadata", "parse", "chunk", "index"]
 
 
 class ReprocessError(Exception):
