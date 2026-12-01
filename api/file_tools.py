@@ -22,7 +22,9 @@ from pydantic import Field, ValidationError
 from api.upload_service import make_upload_service, wake_worker
 from shared.catalog import Catalog, ListSort, MatchField, MatchMode
 from shared.config import Settings
+from shared.locator import Locator, LocatorError
 from shared.models import DocId, Scope
+from shared.parsed import DEFAULT_READ_TOKENS, MAX_WINDOW, Expand, ParsedReader
 from shared.scope import ScopeError, clamp_budget
 from shared.uploads import UploadError, UploadResult, UploadService
 
@@ -76,6 +78,11 @@ def register_file_tools(
     catalog_factory: Callable[[], Catalog] | None = None,
 ) -> None:
     catalog = catalog_factory or make_catalog_factory(settings)
+
+    def reader() -> ParsedReader:
+        if settings.database_url is None:
+            raise ToolError("the file catalog is not configured on this server")
+        return ParsedReader(settings.database_url.get_secret_value())
 
     @server.tool(
         name="list_files",
@@ -142,15 +149,65 @@ def register_file_tools(
         description=(
             "One file's card, its processing status and every version with size, hash, type "
             "and extracted file metadata (pages, title, author, language, OCR/encryption flags). "
-            "Works for soft-deleted files too (`deleted: true`)."
+            "Once parsed, `outline` lists the latest version's units (pages, slides, sheets, "
+            "sections) with titles, headings and locators to pass to `read`; long outlines are "
+            "paged with `outline_cursor`. Works for soft-deleted files too (`deleted: true`)."
         ),
     )
-    async def get_file(doc_id: DocId) -> dict[str, Any]:
+    async def get_file(
+        doc_id: DocId,
+        outline_cursor: Annotated[
+            str | None,
+            Field(max_length=20, description="`outline.next_cursor` from the previous call."),
+        ] = None,
+        token_budget: TokenBudget = None,
+    ) -> dict[str, Any]:
         require_read()
         detail = await _run(lambda: catalog().get_file(doc_id))
         if detail is None:
             raise ToolError(f"no file with doc_id {doc_id}")
-        return detail.model_dump(mode="json")
+        result = detail.model_dump(mode="json")
+        if not detail.file.deleted:
+            outline = await _run(
+                lambda: reader().outline(doc_id, outline_cursor, clamp_budget(token_budget))
+            )
+            result["outline"] = outline.model_dump(mode="json") if outline else None
+        return result
+
+    @server.tool(
+        name="read",
+        title="Read exact text",
+        description=(
+            "Read the exact text at a locator, e.g. `d_…@1/slide:7` (a unit) or "
+            "`d_…@1/page:3/b:4` (a block; `#start-end` selects characters). Get locators from "
+            "`get_file`'s outline or from search results. `expand`: `block` (default), "
+            "`section` (the block's heading section; for slides the PowerPoint section or the "
+            "slide), `unit` (the whole page/slide/sheet/section) or `doc`. `window` adds that "
+            "many blocks before and after. Every block comes back with its own locator; when "
+            "`max_tokens` is reached, `truncated` is true: call again with the same locator and "
+            "expand plus `cursor` = `next_cursor` to continue. Quote text with its locator."
+        ),
+    )
+    async def read(
+        locator: Annotated[
+            str | Locator,
+            Field(description="Locator string (`d_…@version/unit/b:N`) or object."),
+        ],
+        expand: Expand = "block",
+        window: Annotated[int, Field(ge=0, le=MAX_WINDOW)] = 0,
+        max_tokens: Annotated[int, Field(ge=100, le=20000)] = DEFAULT_READ_TOKENS,
+        cursor: Annotated[
+            str | None,
+            Field(max_length=20, description="`next_cursor` from a truncated read."),
+        ] = None,
+    ) -> dict[str, Any]:
+        require_read()
+        try:
+            loc = Locator.parse(locator)
+        except LocatorError as exc:
+            raise ToolError(str(exc)) from exc
+        result = await _run(lambda: reader().read(loc, expand, window, max_tokens, cursor))
+        return result.model_dump(mode="json", exclude_none=True)
 
 
 def _decode_base64(content: str, max_bytes: int) -> bytes:

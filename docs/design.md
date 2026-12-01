@@ -90,9 +90,11 @@ Every searchable piece of text has a stable address, a **locator**. Search tools
 
 ```json
 { "doc_id": "d_812", "version": 3, "path": "/finance/FY25_Finance_Review.pptx",
-  "unit": "slide:7", "section": "Opex > Cloud", "block": "p:2",
+  "unit": "slide:7", "section": "Opex > Cloud", "block": "b:2",
   "char_range": [140, 388] }
 ```
+
+String form `d_812@3/slide:7/b:2#140-388`. Units: `page:N`, `slide:N`, `sheet:N`, `section:N`; blocks `b:N` in reading order within the unit; `section` and `path` are labels only (D-036, `docs/phases/phase-4-design.md`).
 
 **Chunk record**
 

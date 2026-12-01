@@ -278,6 +278,7 @@ def test_ping_over_mcp_with_valid_token(monkeypatch: pytest.MonkeyPatch) -> None
             "upload_file",
             "delete_file",
             "restore_file",
+            "read",
         }
         result = _rpc(client, "good", "tools/call", {"name": "ping", "arguments": {}}, 3)
 
