@@ -1,14 +1,15 @@
-// Deephold hosted web app (D-035), served from Vercel; talks to the API cross-origin.
-// Sign-in: OAuth authorization code + PKCE against AuthKit as a public client identified by this
-// site's /client-metadata.json; the code is exchanged through the API's /upload/oauth/token.
-// Upload: hash -> POST /v1/uploads -> PUT to the presigned B2 URL -> confirm.
-// Files: GET /v1/files (catalog listing, paged). Server data is only written with textContent.
+// Deephold web app (D-026, D-035). One page, two hosts: Vercel (cross-origin to the API) and the
+// API itself at /upload. Each host fills the <meta name="deephold-..."> tags: the API URL ("" means
+// this origin), and the OAuth client id and redirect URI of that host's public client (CIMD).
+// Sign-in: OAuth authorization code + PKCE against AuthKit; the code is exchanged through the
+// API's /upload/oauth/token. Upload: hash -> POST /v1/uploads -> PUT to the presigned B2 URL ->
+// confirm. Files: GET /v1/files (catalog listing, paged). Server data is only set with textContent.
 "use strict";
 
-const API = document.querySelector('meta[name="deephold-api"]').content.replace(/\/+$/, "");
-const SITE = window.location.origin;
-const CLIENT_ID = SITE + "/client-metadata.json";
-const REDIRECT_URI = SITE + "/";
+const meta = (name) => document.querySelector('meta[name="deephold-' + name + '"]').content;
+const API = meta("api").replace(/\/+$/, "");
+const CLIENT_ID = meta("client-id");
+const REDIRECT_URI = meta("redirect-uri");
 
 const TOKEN_KEY = "deephold.token";
 const PKCE_KEY = "deephold.pkce";
@@ -133,7 +134,7 @@ async function startSignIn() {
 async function finishSignIn(params) {
   const saved = JSON.parse(sessionStorage.getItem(PKCE_KEY) || "null");
   sessionStorage.removeItem(PKCE_KEY);
-  history.replaceState(null, "", "/");
+  history.replaceState(null, "", new URL(REDIRECT_URI).pathname);
   if (params.get("error")) {
     message("Sign-in was cancelled or refused (" + params.get("error") + ").", "err");
     return;

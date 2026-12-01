@@ -5,7 +5,7 @@
 //   WEB_APP_URL       this site's https origin; defaults to Vercel's production domain
 //                     (VERCEL_PROJECT_PRODUCTION_URL). Must equal WEB_APP_URL on the API.
 //
-// Writes index.html (API URL in a <meta> tag and in the CSP), app.js, app.css and the OAuth
+// Writes index.html (API URL, OAuth client and CSP in <meta> tags), app.js, app.css and the OAuth
 // Client ID Metadata Document at /client-metadata.json, whose client_id is its own URL.
 import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -65,9 +65,16 @@ const escapeAttr = (s) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").repla
 
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out);
-const html = readFileSync(join(src, "index.html"), "utf8")
-  .replace("__CSP__", () => escapeAttr(csp))
-  .replace("__API_URL__", () => escapeAttr(api));
+// The API fills the same placeholders when it serves this page at /upload (api/upload_page.py).
+const fill = {
+  __CSP__: csp,
+  __API_URL__: api,
+  __CLIENT_ID__: metadata.client_id,
+  __REDIRECT_URI__: metadata.redirect_uris[0],
+  __BASE__: "",
+};
+let html = readFileSync(join(src, "index.html"), "utf8");
+for (const [key, value] of Object.entries(fill)) html = html.replaceAll(key, () => escapeAttr(value));
 if (html.includes("__")) throw new Error("index.html has an unfilled placeholder");
 writeFileSync(join(out, "index.html"), html);
 copyFileSync(join(src, "app.js"), join(out, "app.js"));
