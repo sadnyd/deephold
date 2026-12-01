@@ -52,13 +52,13 @@ Exit test: two harnesses sign in, list tools, call `ping`; unauthenticated reque
 
 ### Phase 3 — Store and find files
 
-- [ ] Catalog schema: `documents`, `document_versions`, `ingestion_jobs`, status values.
-- [ ] Upload API: presigned B2 PUT URL, confirm, SHA-256 dedup, versions on same path.
-- [ ] Upload web page + MCP `upload_file`.
-- [ ] Stage 1 (worker): type sniffing, counts, embedded properties, language, OCR/encryption flags.
-- [ ] Soft delete and restore.
-- [ ] Tools `list_files`, `find_files` (exact, prefix, glob, regex, fuzzy via `pg_trgm`), `get_file` (metadata + status).
-- [ ] Shared `scope` and result contract (cursor, token budget).
+- [x] Catalog schema: `documents`, `document_versions`, `ingestion_jobs`, status values.
+- [x] Upload API: presigned B2 PUT URL, confirm, SHA-256 dedup, versions on same path.
+- [x] Upload web page + MCP `upload_file`.
+- [x] Stage 1 (worker): type sniffing, counts, embedded properties, language, OCR/encryption flags.
+- [x] Soft delete and restore.
+- [x] Tools `list_files`, `find_files` (exact, prefix, glob, regex, fuzzy via `pg_trgm`), `get_file` (metadata + status).
+- [x] Shared `scope` and result contract (cursor, token budget).
 
 Exit test: 20 mixed files upload with the API's own time (begin + confirm) < 1 s each, (D-032); the client's PUT to B2 is reported, not gated; agent lists them, fuzzy-finds one by a misspelled name, sees status reach `metadata_extracted`.
 
@@ -148,6 +148,7 @@ From `query-catalogue.md`. **Accepted:** numeric scope filters, department/owner
 | --- | --- |
 | After 1 | Final region for every service |
 | After 2 | ~~Which harnesses to support first; accept query-catalogue additions~~ — decided: D-022, D-023 (plus D-024, user access control) |
+| After 3 | ~~Scheduled job sweep (lost wake calls)~~ — decided: D-033 |
 | After 4 | Xberg quality on our samples; LlamaParse share of pages vs its free credits; parsing in the API service or its own (D-014) |
 | After 5 | Embedding model and vector size |
 | After 6 | Taxonomy owner and review cadence |
