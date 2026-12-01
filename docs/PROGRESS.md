@@ -17,7 +17,7 @@ Short, current state only. History lives in git, `CHANGELOG.md` and `docs/phases
 - [x] Scopes `read` / `write` / `metadata:write`, granted server-side (`MCP_WRITER_SUBJECTS`)
 - [x] Connection guides: Claude Code, Codex, Cursor, VS Code/Copilot (`docs/guides/connect-agents.md`)
 - [x] Unit tests incl. full initialize → tools/list → ping over HTTP; `tests/exit/test_phase_2.py`
-- [ ] [USER] WorkOS: AuthKit domain, CIMD + DCR, resource indicator (`docs/runbooks/phase-2-setup.md`)
+- [x] [USER] WorkOS: AuthKit `artistic-peacock-83-staging.authkit.app`; CIMD + DCR on (verified in metadata); resource indicator set
 - [ ] Deploy; exit tests (Phases 0–2) green 3 runs in a row
 - [ ] [USER] Two agent tools sign in, list tools, call `ping`
 - [ ] T3 security review → gate review in `docs/phases/phase-2.md`

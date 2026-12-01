@@ -23,7 +23,7 @@ services:
       - key: PUBLIC_BASE_URL
         value: https://deephold-api-dev.onrender.com
       - key: AUTHKIT_DOMAIN
-        sync: false
+        value: artistic-peacock-83-staging.authkit.app  # WorkOS staging; not a secret
       - key: MCP_WRITER_SUBJECTS
         sync: false
       # Secrets: values are set in the Render dashboard (sync: false keeps them out of the repo).
