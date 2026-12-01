@@ -2,7 +2,8 @@
 
 The API's run includes an API → worker call that writes to B2 and Neon with the request_id
 forwarded. Run by .github/workflows/exit-tests.yml with API_BASE_URL, WORKER_BASE_URL and
-INTERNAL_API_TOKEN. Each run makes 1 Voyage embedding and 1 Groq completion (worker only).
+INTERNAL_API_TOKEN. Each run makes 1 Voyage embedding and 1 Groq completion and checks the
+LlamaParse key with a credit-free call (worker only).
 """
 
 import os
@@ -16,7 +17,7 @@ API_BASE_URL = os.getenv("API_BASE_URL", "").rstrip("/")
 WORKER_BASE_URL = os.getenv("WORKER_BASE_URL", "").rstrip("/")
 TOKEN = os.getenv("INTERNAL_API_TOKEN", "")
 
-WORKER_CHECKS = {"b2", "neon", "qdrant", "voyage", "groq"}
+WORKER_CHECKS = {"b2", "neon", "qdrant", "voyage", "groq", "llamaparse"}
 API_CHECKS = {"b2", "neon", "qdrant", "worker_roundtrip"}  # least privilege, D-018
 
 

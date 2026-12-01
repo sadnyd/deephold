@@ -2,6 +2,24 @@
 
 One section per phase. Newest first.
 
+## Phase 3 — 2026-12-01 (store and find files)
+
+**Added**
+- Catalog in Neon (`documents`, `document_versions`, `ingestion_jobs`, `pg_trgm`) and the shared `scope` + result contract (cursors, token budget).
+- Upload: `POST /v1/uploads` → presigned B2 PUT → confirm; SHA-256 dedup, versions on the same path (D-026, D-027).
+- `/upload` web page with AuthKit sign-in (PKCE, CIMD client, strict CSP) (D-030).
+- MCP tools `list_files`, `find_files` (exact, prefix, glob, regex, fuzzy), `get_file`, `upload_file` (base64, 10 MB, D-028), `delete_file`, `restore_file`; REST soft delete/restore (D-029).
+- Stage 1 on the worker: type sniffing, page/slide/sheet counts, embedded properties, language, OCR/encryption flags, hash re-check; Neon job queue with lease and retry.
+- Phase 3 exit test (D-031, D-032).
+
+**Fixed / improved**
+- Worker claims queued jobs on every start (a wake call was lost while it slept).
+- Neon connection pool and ~5 round trips per upload instead of ~18; B2 client reuse.
+- B2 PUT retried on a stall or 500/503 (upload page and exit test); page retries GETs while Render wakes.
+
+**Fixed (security review)**
+- Request bodies capped before auth/parsing (413); re-upload after a failed version; dedup only reuses hash-checked bytes; crash-looping jobs now fail after `max_attempts`; lease-guarded job writes; transient errors stored by type only.
+
 ## Phase 2 — 2026-12-01 (MCP server and agent auth)
 
 **Added**

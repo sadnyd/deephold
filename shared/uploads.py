@@ -313,7 +313,9 @@ class PostgresUploadDB:
                     FROM document_versions v2 JOIN documents d2 ON d2.doc_id = v2.doc_id
                     WHERE d2.workspace_id = %(ws)s AND v2.sha256 = %(sha)s
                       AND v2.size_bytes = %(size)s
-                      AND v2.status NOT IN ('pending_upload', 'failed')
+                      -- only bytes stage 1 has hash-checked (an `uploaded` source may not
+                      -- hold the bytes its uploader declared)
+                      AND v2.status NOT IN ('pending_upload', 'uploaded', 'failed')
                       AND v2.dedup_of_doc_id IS NULL
                     ORDER BY v2.confirmed_at LIMIT 1
                 ) s ON true
@@ -324,7 +326,12 @@ class PostgresUploadDB:
             row = cur.fetchone()
             doc_id: str = row["doc_id"]
 
-            if row["latest_version"] > 0 and row["latest_sha"] == sha256:
+            # A failed latest version is not "unchanged": the same bytes may be uploaded again.
+            if (
+                row["latest_version"] > 0
+                and row["latest_sha"] == sha256
+                and row["latest_status"] != "failed"
+            ):
                 return Reserved(doc_id, row["latest_version"], row["latest_status"], "unchanged")
             if row["retry_version"] is not None:
                 # A retry before the PUT: hand out a fresh URL for the same pending version.
@@ -372,15 +379,6 @@ class PostgresUploadDB:
                     " WHERE doc_id = %(doc_id)s",
                     common,
                 )
-                if row["src_status"] == "uploaded":
-                    # The source has not been through stage 1 yet; give this version its own job
-                    # so it does not stay `uploaded` with nothing queued.
-                    cur.execute(
-                        "INSERT INTO ingestion_jobs (doc_id, version, stage)"
-                        " VALUES (%(doc_id)s, %(version)s, %(stage)s)"
-                        " ON CONFLICT (doc_id, version, stage) DO NOTHING",
-                        {**common, "stage": METADATA_STAGE},
-                    )
                 return Reserved(
                     doc_id,
                     version,

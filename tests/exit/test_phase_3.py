@@ -199,17 +199,6 @@ def test_20_mixed_files_upload_in_under_a_second_each(run: dict[str, Any]) -> No
 
 
 @needs_all
-def test_identical_bytes_are_deduplicated(run: dict[str, Any]) -> None:
-    _require_uploads(run)
-    sample = run["samples"][0]
-    first = run["results"][sample.name]
-    copy = _upload(run["service"], f"{run['folder']}/copies/{sample.name}", sample)
-    run["results"]["copy"] = copy
-    assert copy.outcome == "duplicate" and copy.upload is None
-    assert copy.duplicate_of == f"{first.doc_id}@{first.version}"
-
-
-@needs_all
 def test_files_are_listed_and_fuzzy_findable(run: dict[str, Any]) -> None:
     _require_uploads(run)
     scope = Scope(paths=[f"{run['folder']}/*"])
@@ -259,3 +248,16 @@ def test_status_reaches_metadata_extracted(run: dict[str, Any]) -> None:
             if latest.file_meta.get(key) != value:
                 problems.append((sample.name, key, latest.file_meta.get(key)))
     assert not problems, problems
+
+
+@needs_all
+def test_identical_bytes_are_deduplicated(run: dict[str, Any]) -> None:
+    """Runs after stage 1: only hash-checked bytes are reused (Phase 3 review #4)."""
+    _require_uploads(run)
+    sample = run["samples"][0]
+    first = run["results"][sample.name]
+    copy = _upload(run["service"], f"{run['folder']}/copies/{sample.name}", sample)
+    run["results"]["copy"] = copy
+    assert copy.outcome == "duplicate" and copy.upload is None
+    assert copy.duplicate_of == f"{first.doc_id}@{first.version}"
+    assert copy.status == "metadata_extracted"  # the copy shares the checked source's state

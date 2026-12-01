@@ -230,6 +230,21 @@ def check_groq(settings: Settings) -> str:
     return f"{settings.groq_model}: JSON completion ok"
 
 
+def check_llamaparse(settings: Settings) -> str:
+    """Key check only: an authenticated, credit-free call (parsing is tested by Phase 4)."""
+    _require(settings, "llama_cloud_api_key")
+    response = httpx.get(
+        "https://api.cloud.llamaindex.ai/api/v1/projects",
+        headers={"Authorization": f"Bearer {_secret(settings, 'llama_cloud_api_key')}"},
+        timeout=TIMEOUT_S,
+    )
+    response.raise_for_status()
+    projects = response.json()
+    if not isinstance(projects, list):
+        raise RuntimeError("unexpected projects reply")
+    return f"key accepted, {len(projects)} project(s)"
+
+
 def service_checks(settings: Settings) -> dict[str, Callable[[], str]]:
     """Every external store and API. The worker runs all of them (it uses all of them)."""
     return {
@@ -238,11 +253,12 @@ def service_checks(settings: Settings) -> dict[str, Callable[[], str]]:
         "qdrant": lambda: check_qdrant(settings),
         "voyage": lambda: check_voyage(settings),
         "groq": lambda: check_groq(settings),
+        "llamaparse": lambda: check_llamaparse(settings),
     }
 
 
 # Least privilege (D-018): the API holds keys only for services it calls. Voyage joins in
-# Phase 5 (query embeddings); Groq is worker-only (tagging).
+# Phase 5 (query embeddings); Groq (tagging) and LlamaParse (parsing) are worker-only.
 API_SERVICES = ("b2", "neon", "qdrant")
 
 
