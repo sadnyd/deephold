@@ -25,6 +25,13 @@ class Settings(BaseSettings):
     # Public URL of the worker service, used by the API (not a secret).
     worker_base_url: str | None = None
 
+    # MCP + WorkOS AuthKit (Phase 2, none are secrets). PUBLIC_BASE_URL is this API's own URL;
+    # the MCP resource is PUBLIC_BASE_URL + "/mcp". MCP_WRITER_SUBJECTS: comma-separated WorkOS
+    # user ids that get the write and metadata:write scopes (D-020).
+    authkit_domain: str | None = None
+    public_base_url: str | None = None
+    mcp_writer_subjects: str = ""
+
     # Backblaze B2 (S3 API).
     b2_endpoint: str | None = None
     b2_bucket: str | None = None
