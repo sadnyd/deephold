@@ -112,6 +112,10 @@ Neon rows; Neon is rebuildable from it.
 6. Write parsed JSON to B2, then in one transaction: delete existing rows for (doc_id, version), insert units + blocks, set status `parsed`. Idempotent and safe to retry.
 7. Dedup copies (`dedup_of`) are never parsed: `read`/outline resolve to the source's rows, and when the source finishes (or fails) a stage the same status is set on its copies.
 
+As built (D-038): every PDF page Xberg reports blank goes to LlamaParse (v2 API, tier
+`LLAMAPARSE_TIER`, default `cost_effective`); failures or an exhausted budget leave the page blank
+with `meta.ocr_skipped` and the file still `parsed`.
+
 "Unstructured layouts" (plan item 3) is **deferred to the eval in Phase 5** — no reliable cheap signal
 yet; only scans and Xberg errors/timeouts go to LlamaParse now.
 

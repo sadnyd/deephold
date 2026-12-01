@@ -26,13 +26,16 @@ from api.body_limit import BodyLimitMiddleware, mcp_body_limit
 from api.files_api import files_router
 from api.mcp_server import McpConfig, build_mcp, make_verifier, mcp_config
 from api.upload_page import upload_page_router, web_client
+from api.upload_service import wake_worker
 from api.uploads_api import upload_router
 from shared import __version__
 from shared.auth import make_internal_token_check
+from shared.catalog import DEFAULT_WORKSPACE
 from shared.config import Settings, get_settings
 from shared.deep import deep_health_response
 from shared.health import API_SERVICES, NotConfiguredError, service_checks
 from shared.logs import add_request_id_middleware, configure_logging, request_id_var
+from shared.reprocess import ReprocessError, ReprocessRequest, reprocess
 
 SERVICE = "api"
 WORKER_TIMEOUT_S = 150.0  # the worker may be waking from sleep (up to ~1 min) before it runs checks
@@ -158,6 +161,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def health_deep() -> JSONResponse:
         """One real round trip per external service, plus API → worker. 503 if any fails."""
         return deep_health_response(SERVICE, settings, api_checks(settings))
+
+    @app.post("/internal/reprocess", dependencies=[Depends(require_token)])
+    def internal_reprocess(req: ReprocessRequest) -> JSONResponse:
+        """Re-run one version from a stage (internal token only; no MCP tool, D-036)."""
+        if settings.database_url is None:
+            return JSONResponse({"error": "catalog not configured"}, status_code=503)
+        try:
+            result = reprocess(settings.database_url.get_secret_value(), DEFAULT_WORKSPACE, req)
+        except ReprocessError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=exc.status)
+        wake_worker(settings)
+        return JSONResponse(result.model_dump(), status_code=202)
 
     if config is None or mcp is None:
 

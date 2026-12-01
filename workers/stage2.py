@@ -16,6 +16,7 @@ import asyncio
 import gzip
 import json
 import math
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -27,6 +28,7 @@ XBERG_TIMEOUT_S = 120
 MAX_FILE_BYTES = 50 * 1024 * 1024
 MAX_UNITS = {"page": 500, "slide": 200, "sheet": 20}
 MAX_SHEET_ROWS = 10_000
+MAX_OCR_WHOLE_FILE_PAGES = 100  # whole-PDF fallback only for files this short (D-036)
 NOTES_MARKER = "Notes:"
 
 TEXT_SECTION_EXTS = {"txt", "md", "markdown", "json"}
@@ -143,6 +145,21 @@ class PageInfo:
     sheet_name: str | None = None
     section_name: str | None = None
     has_notes: bool = False
+    parser: str | None = None  # set when another parser (LlamaParse) produced this page
+    ocr_skipped: str | None = None  # why a blank page was not OCR'd: budget, page_cap, error
+
+
+@dataclass
+class OcrOutcome:
+    """What the OCR fallback returned: nodes per 1-based page, and pages it did not do."""
+
+    parser: str
+    nodes: dict[int, list[Node]] = field(default_factory=dict)
+    skipped: dict[int, str] = field(default_factory=dict)
+
+
+# (file bytes, file name, 1-based pages or None for the whole file, page count) -> outcome
+OcrHook = Callable[[bytes, str, list[int] | None, int], OcrOutcome]
 
 
 def _cell_text(value: object) -> str:
@@ -222,6 +239,8 @@ def _content_blocks(builder: _Builder, unit: Unit, c: dict[str, Any]) -> None:
         builder.add(unit, "list_item", str(c.get("text", "")))
     elif t == "code":
         builder.add(unit, "code", str(c.get("text", "")))
+    elif t == "caption":
+        builder.add(unit, "caption", str(c.get("text", "")))
     elif t == "table":
         rows = _grid_rows(c.get("grid") or {})
         if rows:
@@ -244,7 +263,10 @@ def _paged(unit_kind: str, prefix: str, nodes: list[Node], pages: list[PageInfo]
             meta["is_blank"] = True
         if p.section_name:
             meta["ppt_section"] = p.section_name
-        by_number[p.number] = b.unit(f"{prefix}:{p.number}", meta=meta)
+        if p.ocr_skipped:
+            meta["ocr_skipped"] = p.ocr_skipped
+        extra: dict[str, Any] = {"parser": p.parser, "ocr": True} if p.parser else {}
+        by_number[p.number] = b.unit(f"{prefix}:{p.number}", meta=meta, **extra)
         notes_on[p.number] = False
     has_notes = {p.number for p in pages if p.has_notes}
     current = min(by_number) if by_number else 1
@@ -417,9 +439,58 @@ def _xberg_nodes(result: Any) -> tuple[list[Node], list[PageInfo]]:
     return nodes, pages
 
 
+def merge_ocr(
+    nodes: list[Node], pages: list[PageInfo], outcome: OcrOutcome
+) -> tuple[list[Node], list[PageInfo]]:
+    """Replace OCR'd pages' nodes with the fallback's and mark those pages; keep page order."""
+    resolved: list[Node] = []
+    current = min((p.number for p in pages), default=1)
+    for n in nodes:  # give every node its page (Xberg leaves some None: inherit the last)
+        if n.page is not None:
+            current = n.page
+        resolved.append(n if n.page is not None else Node(current, n.content))
+    done = set(outcome.nodes)
+    merged = [n for n in resolved if n.page not in done]
+    for number, extra in outcome.nodes.items():
+        merged.extend(Node(number, x.content) for x in extra)
+    merged.sort(key=lambda n: n.page or 0)  # stable: reading order within a page is kept
+    numbers = {p.number for p in pages} | done
+    by_number = {p.number: p for p in pages}
+    infos: list[PageInfo] = []
+    for number in sorted(numbers):
+        p = by_number.get(number, PageInfo(number))
+        if number in done:
+            p = PageInfo(
+                number,
+                is_blank=not outcome.nodes[number],
+                section_name=p.section_name,
+                parser=outcome.parser,
+            )
+        elif number in outcome.skipped:
+            p = PageInfo(
+                number,
+                p.is_blank,
+                p.sheet_name,
+                p.section_name,
+                p.has_notes,
+                ocr_skipped=outcome.skipped[number],
+            )
+        infos.append(p)
+    return merged, infos
+
+
 def parse_file(
-    path: Path, name: str, kind: str, doc_id: str, version: int, sha256: str
+    path: Path,
+    name: str,
+    kind: str,
+    doc_id: str,
+    version: int,
+    sha256: str,
+    ocr: OcrHook | None = None,
+    page_count: int | None = None,
 ) -> ParsedDocument:
+    """Xberg first. For PDFs, `ocr` (LlamaParse) fills pages Xberg finds blank, and parses the
+    whole file when Xberg cannot read it."""
     unit_kind = unit_kind_for(kind, name)
     size = path.stat().st_size
     if size > MAX_FILE_BYTES:
@@ -445,11 +516,34 @@ def parse_file(
     try:
         result = asyncio.run(run()).results[0]
     except Exception as exc:
+        if unit_kind == "page" and ocr is not None:
+            count = page_count or 0
+            permanent = type(exc).__name__ in _PERMANENT_XBERG_ERRORS
+            if not 1 <= count <= MAX_OCR_WHOLE_FILE_PAGES:
+                if not permanent:
+                    raise  # a passing fault: the job retries
+                raise ParseLimitError(
+                    f"the parser could not read this file ({type(exc).__name__}) and it is too "
+                    f"long for the fallback ({count} pages; limit {MAX_OCR_WHOLE_FILE_PAGES})"
+                ) from exc
+            outcome = ocr(data, name, None, count)
+            if not outcome.nodes:
+                reason = next(iter(outcome.skipped.values()), "no pages returned")
+                raise ParseLimitError(
+                    f"the parser could not read this file ({type(exc).__name__}); "
+                    f"fallback: {reason}"
+                ) from exc
+            empty = [PageInfo(n, is_blank=True) for n in range(1, count + 1)]
+            nodes, pages = merge_ocr([], empty, outcome)
+            return build_document(doc_id, version, sha256, unit_kind, nodes, pages)
         if type(exc).__name__ in _PERMANENT_XBERG_ERRORS:
-            name = type(exc).__name__
-            raise ParseLimitError(f"the parser could not read this file ({name})") from exc
+            err = type(exc).__name__
+            raise ParseLimitError(f"the parser could not read this file ({err})") from exc
         raise
     nodes, pages = _xberg_nodes(result)
+    blank = [p.number for p in pages if p.is_blank]
+    if unit_kind == "page" and blank and ocr is not None:
+        nodes, pages = merge_ocr(nodes, pages, ocr(data, name, blank, len(pages)))
     if unit_kind == "slide":
         sections = pptx_sections(path)
         pages = [
