@@ -44,7 +44,8 @@ needs_all = pytest.mark.skipif(
 )
 
 API_LIMIT_S = 1.0  # begin + confirm, our API's own time (D-032)
-PUT_TIMEOUT_S = 15.0  # a PUT stalled this long is retried once
+PUT_TIMEOUT_S = 15.0  # a PUT stalled this long is retried
+PUT_ATTEMPTS = 3
 # Like a browser, keep the connection to B2 open between uploads.
 B2_HTTP = httpx.Client(timeout=30)
 STAGE1_TIMEOUT_S = 240  # includes a cold start of the free Render worker
@@ -106,13 +107,22 @@ B2_RETRIES: list[str] = []
 
 
 def _put_to_b2(name: str, url: str, data: bytes, headers: dict[str, str]) -> httpx.Response:
-    """PUT to a presigned URL, retried once on a stall or dropped connection (as the upload page
-    does). Safe: the key is fixed, so a repeat overwrites the same bytes."""
-    try:
-        return B2_HTTP.put(url, content=data, headers=headers, timeout=PUT_TIMEOUT_S)
-    except (httpx.TimeoutException, httpx.TransportError) as exc:
-        B2_RETRIES.append(f"{name}: {type(exc).__name__}")
-        return httpx.put(url, content=data, headers=headers, timeout=PUT_TIMEOUT_S)
+    """PUT to a presigned URL with up to 3 attempts on a stall, a dropped connection or a B2
+    500/503 (Backblaze asks clients to retry those), as the upload page does. Safe: the key is
+    fixed, so a repeat overwrites the same bytes."""
+    for attempt in range(1, PUT_ATTEMPTS + 1):
+        try:
+            response = B2_HTTP.put(url, content=data, headers=headers, timeout=PUT_TIMEOUT_S)
+        except (httpx.TimeoutException, httpx.TransportError) as exc:
+            if attempt == PUT_ATTEMPTS:
+                raise
+            B2_RETRIES.append(f"{name}: {type(exc).__name__}")
+        else:
+            if response.status_code not in (500, 503) or attempt == PUT_ATTEMPTS:
+                return response
+            B2_RETRIES.append(f"{name}: HTTP {response.status_code}")
+        time.sleep(attempt)
+    raise AssertionError("unreachable")
 
 
 def _upload(service: UploadService, path: str, sample: Sample) -> UploadResult:
