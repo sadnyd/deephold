@@ -24,6 +24,7 @@ from typing import Annotated, Any, Literal, Protocol
 from pydantic import BaseModel, Field, StringConstraints
 
 from shared.blobstore import PresignedPut, raw_key
+from shared.db import transaction
 from shared.scope import normalize_name
 
 METADATA_STAGE = "metadata"
@@ -238,17 +239,7 @@ class PostgresUploadDB:
 
     @contextmanager
     def _tx(self) -> Iterator[Any]:
-        import psycopg
-        from psycopg.rows import dict_row
-
-        with (
-            psycopg.connect(
-                self._url, connect_timeout=10, prepare_threshold=None, row_factory=dict_row
-            ) as conn,
-            conn.transaction(),
-            conn.cursor() as cur,
-        ):
-            cur.execute("SET LOCAL statement_timeout = 5000")
+        with transaction(self._url, 5000) as cur:
             yield cur
 
     def begin(

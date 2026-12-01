@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal
 
+from shared.db import transaction
 from shared.models import FileCard, FileDetail, Page, Scope, VersionInfo
 from shared.scope import (
     ScopeError,
@@ -207,18 +208,7 @@ class Catalog:
 
     @contextmanager
     def _cursor(self) -> Iterator[Any]:
-        import psycopg
-        from psycopg.rows import dict_row
-
-        # prepare_threshold=None: Neon's pooled endpoint (PgBouncer) has no prepared statements.
-        with (
-            psycopg.connect(
-                self._url, connect_timeout=10, prepare_threshold=None, row_factory=dict_row
-            ) as conn,
-            conn.transaction(),
-            conn.cursor() as cur,
-        ):
-            cur.execute(f"SET LOCAL statement_timeout = {STATEMENT_TIMEOUT_MS}")
+        with transaction(self._url, STATEMENT_TIMEOUT_MS) as cur:
             yield cur
 
     def _rows(self, q: Query) -> list[dict[str, Any]]:

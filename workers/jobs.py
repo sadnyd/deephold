@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from shared.config import Settings
+from shared.db import transaction
 from shared.health import scrub
 from shared.uploads import METADATA_STAGE
 from workers.stage1 import UnreadableFile, extract
@@ -66,17 +67,7 @@ class JobQueue:
 
     @contextmanager
     def _tx(self) -> Iterator[Any]:
-        import psycopg
-        from psycopg.rows import dict_row
-
-        with (
-            psycopg.connect(
-                self._url, connect_timeout=10, prepare_threshold=None, row_factory=dict_row
-            ) as conn,
-            conn.transaction(),
-            conn.cursor() as cur,
-        ):
-            cur.execute("SET LOCAL statement_timeout = 10000")
+        with transaction(self._url, 10000) as cur:
             yield cur
 
     def claim(self) -> Job | None:

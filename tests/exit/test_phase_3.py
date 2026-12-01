@@ -44,6 +44,8 @@ needs_all = pytest.mark.skipif(
 )
 
 UPLOAD_LIMIT_S = 1.0
+# Like a browser, keep the connection to B2 open between uploads.
+B2_HTTP = httpx.Client(timeout=30)
 STAGE1_TIMEOUT_S = 240  # includes a cold start of the free Render worker
 
 
@@ -98,10 +100,14 @@ def run() -> Iterator[dict[str, Any]]:
             print(f"cleanup failed for {result.doc_id}: {type(exc).__name__}")
 
 
+STEP_SECONDS: dict[str, list[float]] = {"begin": [], "put": [], "confirm": []}
+
+
 def _upload(service: UploadService, path: str, sample: Sample) -> UploadResult:
     """Begin → PUT to the presigned B2 URL → confirm: the upload page's sequence."""
     import hashlib
 
+    t0 = time.perf_counter()
     started = service.begin(
         BeginUpload(
             path=path,
@@ -111,13 +117,17 @@ def _upload(service: UploadService, path: str, sample: Sample) -> UploadResult:
         ),
         "exit-test",
     )
+    t1 = time.perf_counter()
+    STEP_SECONDS["begin"].append(t1 - t0)
     if started.upload is None:
         return started
-    put = httpx.put(
-        started.upload.url, content=sample.data, headers=started.upload.headers, timeout=30
-    )
+    put = B2_HTTP.put(started.upload.url, content=sample.data, headers=started.upload.headers)
     assert put.status_code == 200, f"B2 PUT {put.status_code}: {put.text[:200]}"
-    return service.confirm(started.doc_id, started.version)
+    t2 = time.perf_counter()
+    STEP_SECONDS["put"].append(t2 - t1)
+    confirmed = service.confirm(started.doc_id, started.version)
+    STEP_SECONDS["confirm"].append(time.perf_counter() - t2)
+    return confirmed
 
 
 @needs_all
@@ -134,6 +144,7 @@ def test_20_mixed_files_upload_in_under_a_second_each(run: dict[str, Any]) -> No
         run["results"][sample.name] = result
     slow = {name: round(t, 2) for name, t in timings.items() if t >= UPLOAD_LIMIT_S}
     print("upload seconds:", {k: round(v, 3) for k, v in timings.items()})
+    print("step max seconds:", {k: round(max(v), 3) for k, v in STEP_SECONDS.items() if v})
     assert not slow, f"uploads slower than {UPLOAD_LIMIT_S}s: {slow}"
 
 
