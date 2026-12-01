@@ -22,9 +22,18 @@ Backblaze web console → **Buckets** → the dev bucket → **CORS Rules** → 
 
 Only that origin, only PUT/HEAD. Tell the agent when it is saved; the upload-page test checks it.
 
-## 2. WorkOS redirect URI (needed for the upload page)
+## 2. WorkOS: let the upload page sign in (D-026)
 
-Given when the page is built (D-026).
+The page at `https://deephold-api-dev.onrender.com/upload` is an OAuth public client identified by
+its Client ID Metadata Document (CIMD), `https://deephold-api-dev.onrender.com/upload/client-metadata.json`,
+which lists the redirect URI `https://deephold-api-dev.onrender.com/upload`. CIMD is already on
+(Phase 2), so sign-in may work with no change. If AuthKit shows a redirect-URI error:
+
+WorkOS dashboard → the staging environment → **Redirects** (AuthKit) → add
+`https://deephold-api-dev.onrender.com/upload`.
+
+Then open the page, click **Sign in**, and upload one small file. Your WorkOS user must be in
+`MCP_WRITER_SUBJECTS` (D-021) — it already is for MCP.
 
 ## 3. Sample documents
 

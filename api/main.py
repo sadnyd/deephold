@@ -6,7 +6,8 @@ Qdrant; Voyage from Phase 5, D-018), plus an API → worker call that writes to 
 with the request_id forwarded.
 Phase 2: MCP server at `/mcp` (WorkOS AuthKit OAuth; see `api/mcp_server.py`).
 Phase 3: upload API at `/v1/uploads` and soft delete/restore at `/v1/files` (same AuthKit tokens,
-`write` scope; `api/uploads_api.py`, `api/files_api.py`).
+`write` scope; `api/uploads_api.py`, `api/files_api.py`), and the upload page at `/upload`
+(`api/upload_page.py`, D-026).
 Later phases add the upload routes (P3) here.
 """
 
@@ -21,6 +22,7 @@ from fastapi.responses import JSONResponse
 
 from api.files_api import files_router
 from api.mcp_server import McpConfig, build_mcp, make_verifier, mcp_config
+from api.upload_page import upload_page_router
 from api.uploads_api import upload_router
 from shared import __version__
 from shared.auth import make_internal_token_check
@@ -166,6 +168,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     assert verifier is not None
     app.include_router(upload_router(settings, verifier, config))
     app.include_router(files_router(settings, verifier, config))
+    app.include_router(upload_page_router(config, auth_server_metadata.get))
 
     # Last: the MCP app serves /mcp and /.well-known/oauth-protected-resource/mcp; the routes
     # above take precedence.
