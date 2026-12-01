@@ -5,13 +5,13 @@ Short, current state only. History lives in git, `CHANGELOG.md` and `docs/phases
 ## Now
 
 - **Current phase:** 3 — store and find files (Phases 0–2 done, D-016, D-019, D-025)
-- **Status:** Phase 3 part 1 merged (PR #2, `da110ad`) and live on dev; exit tests (Phases 0–2) green ×2 on the merge
+- **Status:** Phase 3 parts 1–2 merged (PR #2 `da110ad`, PR #3 `3b72f6e`) and live on dev; exit tests (Phases 0–2) green ×2 on each merge
 - **Blocked on:** nothing
-- **Next:** deploy soft delete + live check → upload page (also live-tests the REST presigned PUT) → `tests/exit/test_phase_3.py`
+- **Next:** upload page (also live-tests the REST presigned PUT) → `tests/exit/test_phase_3.py` → T3 review
 
 ## Phase 3 checklist (`‖` = parallel)
 
-Live check on dev (2026-12-01, via MCP from an allowlisted writer): `upload_file` → B2 write + confirm; stage 1 reached `metadata_extracted` in ~2 s (hash verified, `text/plain`, `en`); identical bytes at a new path → `duplicate` (no upload); same bytes, same path → `unchanged`; new bytes → version 2; `find_files` fuzzy (misspelled, score 0.5), prefix, glob, regex on path; bad regex → clear error; `list_files` path + type scope. Test files live under `/_integration/` in dev. **Not yet live-tested:** REST `POST /v1/uploads` presigned PUT (needs a bearer token outside an MCP client).
+Live check on dev (2026-12-01, via MCP from an allowlisted writer): `upload_file` → B2 write + confirm; stage 1 reached `metadata_extracted` in ~2 s (hash verified, `text/plain`, `en`); identical bytes at a new path → `duplicate` (no upload); same bytes, same path → `unchanged`; new bytes → version 2; `find_files` fuzzy (misspelled, score 0.5), prefix, glob, regex on path; bad regex → clear error; `list_files` path + type scope. Soft delete (2026-12-01, `3b72f6e`): deleted file hidden from list/find, shown with `include_deleted` and by `get_file`; restore refused while a new upload held the path, succeeded after it was deleted; repeat restore is a no-op. All `/_integration/` test files are now soft-deleted. **Not yet live-tested:** REST `POST /v1/uploads` presigned PUT (needs a bearer token outside an MCP client).
 
 
 - [ ] [USER] 20+ mixed, non-confidential sample files (PDF text + scanned, DOCX, PPTX, XLSX, CSV, TXT/MD, one encrypted PDF, one non-English, two near-identical names, one exact duplicate)
@@ -23,7 +23,7 @@ Live check on dev (2026-12-01, via MCP from an allowlisted writer): `upload_file
 - [ ] T2 Upload API: presigned B2 PUT, confirm, SHA-256 dedup, new version on same path, job row + worker wake ‖ — built (`shared/uploads.py`, `shared/blobstore.py`, `api/uploads_api.py`; `POST /v1/uploads`, `POST /v1/uploads/{doc_id}/{version}/confirm`), unit-tested with fakes; not yet run against Neon/B2; worker `/internal/jobs/wake` arrives with stage 1
 - [ ] T2 Stage 1 worker: claim job, sniff type, counts, embedded props, language, OCR/encryption flags → `metadata_extracted` ‖ — built (`workers/stage1.py`, `workers/jobs.py`, `POST /internal/jobs/wake`; deps pypdf, defusedxml, langdetect), unit-tested on generated PDF/DOCX/PPTX/XLSX/text samples; not yet run on Render/Neon/B2
 - [ ] T2 MCP tools `list_files`, `find_files` (exact/prefix/glob/regex/fuzzy), `get_file` ‖ — built (`shared/catalog.py`, `api/file_tools.py`), unit-tested with a fake catalog; SQL not yet run against Neon dev (needs migration 0002 deployed + integration test)
-- [ ] T2 Soft delete + restore — built (D-029: REST `/v1/files` + MCP `delete_file` / `restore_file`, `list_files(include_deleted)`), unit-tested; not yet deployed
+- [x] T2 Soft delete + restore — built and live-checked on dev (D-029: REST `/v1/files` + MCP `delete_file` / `restore_file`, `list_files(include_deleted)`)
 - [ ] T2 MCP `upload_file` (write scope) — built (`api/file_tools.py`; base64, 10 MB cap checked before decoding, D-028), unit-tested; not yet run against Neon/B2
 - [ ] T1 Upload web page
 - [ ] T2 Unit + integration tests; `tests/exit/test_phase_3.py`; exit tests 3× green
