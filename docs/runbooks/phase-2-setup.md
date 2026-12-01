@@ -12,5 +12,9 @@ WorkOS **Staging** environment. Nothing here is a secret except where marked.
    carry the wrong audience and the server rejects them.
 4. **Sign in from two agent tools** using `docs/guides/connect-agents.md`, call `ping` in each, and
    tell the agent which tools worked (and paste what `ping` returned — it contains no secrets).
-5. *(Optional, needed from Phase 3 for uploads.)* Your WorkOS user id (`user_…`, shown by `ping`
-   as `user_id`) goes into `MCP_WRITER_SUBJECTS` so you get the `write` and `metadata:write` scopes.
+5. **Allowlist (D-021).** Only WorkOS user ids listed in `render.yaml` can use the server:
+   `MCP_WRITER_SUBJECTS` (read + write) or `MCP_READER_SUBJECTS` (read only). Yours is listed as a
+   writer. To add a person, sign them in once, take `user_id` from the agent's 401 log or from the
+   WorkOS dashboard (Users), and add it there.
+6. **Recommended:** WorkOS → Authentication → turn **off self sign-up** (or restrict it to invited
+   users), so strangers cannot even create an account in your AuthKit.

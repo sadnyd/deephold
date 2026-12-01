@@ -14,7 +14,7 @@ Short, current state only. History lives in git, `CHANGELOG.md` and `docs/phases
 - [x] MCP server at `/mcp` (MCP SDK 2.x `MCPServer`, stateless streamable HTTP) in the API (D-020)
 - [x] WorkOS AuthKit: protected-resource metadata, AS metadata proxy, RS256 JWT verification (iss, aud, exp)
 - [x] Tool `ping`: caller identity, scopes, server status
-- [x] Scopes `read` / `write` / `metadata:write`, granted server-side (`MCP_WRITER_SUBJECTS`)
+- [x] Scopes `read` / `write` / `metadata:write`, granted server-side; access is an allowlist of user ids, fail closed (D-021)
 - [x] Connection guides: Claude Code, Codex, Cursor, VS Code/Copilot (`docs/guides/connect-agents.md`)
 - [x] Unit tests incl. full initialize → tools/list → ping over HTTP; `tests/exit/test_phase_2.py`
 - [x] [USER] WorkOS: AuthKit `artistic-peacock-83-staging.authkit.app`; CIMD + DCR on (verified in metadata); resource indicator set

@@ -81,7 +81,10 @@ class _AuthServerMetadataCache:
                 f"{self.issuer}/.well-known/oauth-authorization-server", timeout=10
             )
             response.raise_for_status()
-            self._value = response.json()
+            value = response.json()  # ValueError on non-JSON, handled by the route
+            if not isinstance(value, dict) or value.get("issuer") != self.issuer:
+                raise ValueError("authorization server metadata has an unexpected issuer")
+            self._value = value
             self._fetched_at = time.monotonic()
         return self._value
 
@@ -152,7 +155,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         """AuthKit's metadata, unchanged, for clients that skip protected-resource discovery."""
         try:
             return JSONResponse(auth_server_metadata.get())
-        except httpx.HTTPError:
+        except (httpx.HTTPError, ValueError):
             return JSONResponse({"error": "authorization server unavailable"}, status_code=502)
 
     # Last: the MCP app serves /mcp and /.well-known/oauth-protected-resource/mcp; the routes

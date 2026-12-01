@@ -4,8 +4,10 @@
   (`/.well-known/oauth-protected-resource/mcp`, served by the SDK) and sign in in the browser.
 - We are the resource server: every request needs a bearer JWT that AuthKit signed (JWKS), with
   our issuer, our `/mcp` URL as audience (RFC 8707 resource indicator) and an unexpired `exp`.
-- Scopes are granted here, not by AuthKit, which has no custom OAuth scopes (D-020): every verified
-  user gets `read`; users listed in MCP_WRITER_SUBJECTS also get `write` and `metadata:write`.
+- Access is an allowlist (D-021): a valid AuthKit token is not enough; its `sub` must be listed in
+  MCP_READER_SUBJECTS or MCP_WRITER_SUBJECTS. Empty lists refuse everyone (fail closed).
+- Scopes are granted here, not by AuthKit, which has no custom OAuth scopes (D-020): readers get
+  `read`; writers get `read`, `write` and `metadata:write`.
 - Stateless HTTP with JSON responses: no session state, so Render restarts and sleep are harmless.
 """
 
@@ -32,8 +34,19 @@ READ, WRITE, METADATA_WRITE = "read", "write", "metadata:write"
 ALL_SCOPES = [READ, WRITE, METADATA_WRITE]
 
 
-def scopes_for(subject: str, writer_subjects: frozenset[str]) -> list[str]:
-    return list(ALL_SCOPES) if subject in writer_subjects else [READ]
+def parse_subjects(value: str) -> frozenset[str]:
+    return frozenset(s.strip() for s in value.split(",") if s.strip())
+
+
+def scopes_for(
+    subject: str, reader_subjects: frozenset[str], writer_subjects: frozenset[str]
+) -> list[str] | None:
+    """Scopes for a verified subject, or None if the subject is not on the allowlist."""
+    if subject in writer_subjects:
+        return list(ALL_SCOPES)
+    if subject in reader_subjects:
+        return [READ]
+    return None
 
 
 class WorkOSTokenVerifier:
@@ -43,11 +56,13 @@ class WorkOSTokenVerifier:
         self,
         issuer: str,
         audience: str,
+        reader_subjects: frozenset[str],
         writer_subjects: frozenset[str],
         jwks_client: jwt.PyJWKClient | None = None,
     ) -> None:
         self.issuer = issuer
         self.audience = audience
+        self.reader_subjects = reader_subjects
         self.writer_subjects = writer_subjects
         self._jwks = jwks_client or jwt.PyJWKClient(
             f"{issuer}/oauth2/jwks", cache_keys=True, lifespan=3600, timeout=10
@@ -78,10 +93,14 @@ class WorkOSTokenVerifier:
             log.warning("token rejected", extra={"fields": {"reason": "ai_agent_subject"}})
             return None
         subject = str(claims["sub"])
+        scopes = scopes_for(subject, self.reader_subjects, self.writer_subjects)
+        if scopes is None:
+            log.warning("token rejected", extra={"fields": {"reason": "subject_not_allowed"}})
+            return None
         return AccessToken(
             token=token,
             client_id=str(claims.get("client_id") or claims.get("azp") or "unknown"),
-            scopes=scopes_for(subject, self.writer_subjects),
+            scopes=scopes,
             expires_at=int(claims["exp"]),
             resource=self.audience,
             subject=subject,
@@ -113,8 +132,12 @@ def require_scope(scope: str) -> AccessToken:
 
 
 def build_mcp(settings: Settings, config: McpConfig) -> tuple[MCPServer[Any], Starlette]:
-    writers = frozenset(s.strip() for s in settings.mcp_writer_subjects.split(",") if s.strip())
-    verifier = WorkOSTokenVerifier(config.issuer, config.resource_url, writers)
+    verifier = WorkOSTokenVerifier(
+        config.issuer,
+        config.resource_url,
+        parse_subjects(settings.mcp_reader_subjects),
+        parse_subjects(settings.mcp_writer_subjects),
+    )
     server: MCPServer[Any] = MCPServer(
         name="deephold",
         title="Deephold data layer",
