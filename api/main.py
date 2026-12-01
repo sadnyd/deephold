@@ -4,15 +4,20 @@ Phase 0: public `/health` (liveness, no external calls).
 Phase 1: `/health/deep` (token-protected) — one round trip to each service the API uses (B2, Neon,
 Qdrant; Voyage from Phase 5, D-018), plus an API → worker call that writes to B2 and Neon,
 with the request_id forwarded.
-Later phases mount `/mcp` (P2) and the upload routes (P3) here.
+Phase 2: MCP server at `/mcp` (WorkOS AuthKit OAuth; see `api/mcp_server.py`).
+Later phases add the upload routes (P3) here.
 """
 
-from collections.abc import Callable
+import time
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
+from typing import Any
 
 import httpx
 from fastapi import Depends, FastAPI
 from fastapi.responses import JSONResponse
 
+from api.mcp_server import McpConfig, build_mcp, mcp_config
 from shared import __version__
 from shared.auth import make_internal_token_check
 from shared.config import Settings, get_settings
@@ -62,10 +67,48 @@ def api_checks(settings: Settings) -> dict[str, Callable[[], str]]:
     return checks
 
 
+class _AuthServerMetadataCache:
+    """AuthKit's OAuth metadata, re-served at our origin for clients that look for it there."""
+
+    def __init__(self, issuer: str) -> None:
+        self.issuer = issuer
+        self._value: dict[str, Any] | None = None
+        self._fetched_at = 0.0
+
+    def get(self) -> dict[str, Any]:
+        if self._value is None or time.monotonic() - self._fetched_at > 3600:
+            response = httpx.get(
+                f"{self.issuer}/.well-known/oauth-authorization-server", timeout=10
+            )
+            response.raise_for_status()
+            self._value = response.json()
+            self._fetched_at = time.monotonic()
+        return self._value
+
+
+def _protected_resource_metadata(config: McpConfig) -> dict[str, Any]:
+    return {
+        "resource": config.resource_url,
+        "authorization_servers": [config.issuer],
+        "bearer_methods_supported": ["header"],
+    }
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(SERVICE, settings.log_level)
-    app = FastAPI(title="Deephold API", version=__version__)
+    config = mcp_config(settings)
+    mcp = build_mcp(settings, config) if config else None
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        if mcp is None:
+            yield
+            return
+        async with mcp[0].session_manager.run():
+            yield
+
+    app = FastAPI(title="Deephold API", version=__version__, lifespan=lifespan)
     add_request_id_middleware(app)
     require_token = make_internal_token_check(settings)
 
@@ -85,6 +128,36 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         """One real round trip per external service, plus API → worker. 503 if any fails."""
         return deep_health_response(SERVICE, settings, api_checks(settings))
 
+    if config is None or mcp is None:
+
+        @app.api_route("/mcp", methods=["GET", "POST", "DELETE"], include_in_schema=False)
+        def mcp_not_configured() -> JSONResponse:
+            return JSONResponse(
+                {"error": "MCP not configured: set AUTHKIT_DOMAIN and PUBLIC_BASE_URL"},
+                status_code=503,
+            )
+
+        return app
+
+    auth_server_metadata = _AuthServerMetadataCache(config.issuer)
+
+    @app.get("/.well-known/oauth-protected-resource", include_in_schema=False)
+    def protected_resource_root() -> dict[str, Any]:
+        """Same as the SDK's /.well-known/oauth-protected-resource/mcp, for clients that
+        look at the origin root."""
+        return _protected_resource_metadata(config)
+
+    @app.get("/.well-known/oauth-authorization-server", include_in_schema=False)
+    def authorization_server_metadata() -> JSONResponse:
+        """AuthKit's metadata, unchanged, for clients that skip protected-resource discovery."""
+        try:
+            return JSONResponse(auth_server_metadata.get())
+        except httpx.HTTPError:
+            return JSONResponse({"error": "authorization server unavailable"}, status_code=502)
+
+    # Last: the MCP app serves /mcp and /.well-known/oauth-protected-resource/mcp; the routes
+    # above take precedence.
+    app.mount("/", mcp[1])
     return app
 
 

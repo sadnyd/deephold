@@ -13,6 +13,8 @@ dependencies = [
     "boto3>=1.38",
     "psycopg[binary]>=3.2",
     "qdrant-client>=1.15",
+    "mcp>=2.3",
+    "pyjwt[crypto]>=2.10",
 ]
 
 [dependency-groups]

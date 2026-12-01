@@ -40,11 +40,11 @@ Exit test: `/health/deep` green from the API and from the worker, three runs in 
 
 ### Phase 2 — MCP server and agent auth, end to end
 
-- [ ] MCP server (official Python SDK, streamable HTTP) at `/mcp`.
-- [ ] WorkOS AuthKit as OAuth server; protected-resource metadata; bearer token verification.
-- [ ] Tool `ping`: caller identity + health summary.
-- [ ] Scope model `read`, `write`, `metadata:write`.
-- [ ] Connection guides: Claude Code, Codex, Copilot, Cursor.
+- [x] MCP server (official Python SDK, streamable HTTP) at `/mcp`.
+- [x] WorkOS AuthKit as OAuth server; protected-resource metadata; bearer token verification.
+- [x] Tool `ping`: caller identity + health summary.
+- [x] Scope model (granted server-side, D-020) `read`, `write`, `metadata:write`.
+- [x] Connection guides: Claude Code, Codex, Copilot, Cursor.
 
 Exit test: two harnesses sign in, list tools, call `ping`; unauthenticated request refused.
 
