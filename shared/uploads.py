@@ -365,6 +365,15 @@ class PostgresUploadDB:
                     " WHERE doc_id = %(doc_id)s",
                     common,
                 )
+                if src["status"] == "uploaded":
+                    # The source has not been through stage 1 yet; give this version its own job
+                    # so it does not stay `uploaded` with nothing queued.
+                    cur.execute(
+                        "INSERT INTO ingestion_jobs (doc_id, version, stage)"
+                        " VALUES (%(doc_id)s, %(version)s, %(stage)s)"
+                        " ON CONFLICT (doc_id, version, stage) DO NOTHING",
+                        {**common, "stage": METADATA_STAGE},
+                    )
                 return Reserved(
                     doc_id,
                     version,

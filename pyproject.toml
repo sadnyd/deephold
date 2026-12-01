@@ -26,6 +26,9 @@ dev = [
 # Worker-only dependencies (Render worker service). Parsing libraries (xberg) arrive in Phase 4.
 workers = [
     "alembic>=1.14",
+    "defusedxml>=0.7",
+    "langdetect>=1.0.9",
+    "pypdf>=5.4",
     "sqlalchemy>=2.0",
 ]
 
@@ -51,8 +54,8 @@ strict = true
 files = ["api", "shared", "workers"]
 
 [[tool.mypy.overrides]]
-# boto3 ships without type hints.
-module = ["boto3", "boto3.*", "botocore", "botocore.*"]
+# boto3, defusedxml and langdetect ship without type hints.
+module = ["boto3", "boto3.*", "botocore", "botocore.*", "defusedxml", "defusedxml.*", "langdetect", "langdetect.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

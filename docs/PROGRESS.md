@@ -7,7 +7,7 @@ Short, current state only. History lives in git, `CHANGELOG.md` and `docs/phases
 - **Current phase:** 3 — store and find files (Phases 0–2 done, D-016, D-019, D-025)
 - **Status:** Phase 3 planned (branch `phase-3`); schema first
 - **Blocked on:** nothing
-- **Next:** stage 1 worker (claim jobs, `/internal/jobs/wake`, re-hash) → MCP `upload_file`; then integration tests on Neon dev + B2
+- **Next:** MCP `upload_file` → deploy to dev + integration tests on Neon/B2 → soft delete/restore → upload page
 
 ## Phase 3 checklist (`‖` = parallel)
 
@@ -18,7 +18,7 @@ Short, current state only. History lives in git, `CHANGELOG.md` and `docs/phases
 - [ ] T2 Catalog schema + Alembic migration: `documents`, `document_versions`, `ingestion_jobs`, status values, `pg_trgm` indexes, soft-delete columns — written (`migrations/versions/0002_catalog.py`); applies on next worker deploy, not yet run against Neon dev
 - [x] T2 Shared `Scope` + result contract (cursor, token budget): `shared/models.py`, `shared/scope.py`
 - [ ] T2 Upload API: presigned B2 PUT, confirm, SHA-256 dedup, new version on same path, job row + worker wake ‖ — built (`shared/uploads.py`, `shared/blobstore.py`, `api/uploads_api.py`; `POST /v1/uploads`, `POST /v1/uploads/{doc_id}/{version}/confirm`), unit-tested with fakes; not yet run against Neon/B2; worker `/internal/jobs/wake` arrives with stage 1
-- [ ] T2 Stage 1 worker: claim job, sniff type, counts, embedded props, language, OCR/encryption flags → `metadata_extracted` ‖
+- [ ] T2 Stage 1 worker: claim job, sniff type, counts, embedded props, language, OCR/encryption flags → `metadata_extracted` ‖ — built (`workers/stage1.py`, `workers/jobs.py`, `POST /internal/jobs/wake`; deps pypdf, defusedxml, langdetect), unit-tested on generated PDF/DOCX/PPTX/XLSX/text samples; not yet run on Render/Neon/B2
 - [ ] T2 MCP tools `list_files`, `find_files` (exact/prefix/glob/regex/fuzzy), `get_file` ‖ — built (`shared/catalog.py`, `api/file_tools.py`), unit-tested with a fake catalog; SQL not yet run against Neon dev (needs migration 0002 deployed + integration test)
 - [ ] T2 Soft delete + restore
 - [ ] T2 MCP `upload_file` (write scope)
@@ -34,6 +34,9 @@ Phases 0–2: done and approved (D-016, D-019, D-025); reports in `docs/phases/`
 - Parsing: Xberg on Render + LlamaParse fallback — decided (D-014); build in Phase 4, add `xberg` dependency then.
 - User access control: 50-user cap + admin endpoint to toggle access (D-024) — Phase 9; admin UI after that. Until then, access stays the `render.yaml` allowlist (D-021).
 - Query-catalogue: numeric scope filters (Phase 6/8) and department/owner (Phase 6) accepted (D-023); email, HTML/VTT/SRT, images not now.
+- Scheduled job sweep (D-015: GitHub Actions `schedule` → `/internal/jobs/wake`) to pick up jobs whose wake call was lost; the cadence costs Actions minutes on a private repo — decide before the Phase 3 gate.
+- Clean-up of `pending_upload` versions that are never confirmed (and their B2 objects).
+- `find_files` fuzzy mode scores every row instead of using the trigram index; fine at catalog sizes now.
 
 ## Free-tier usage
 

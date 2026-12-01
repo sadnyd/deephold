@@ -112,11 +112,15 @@ def upload_router(
     async def begin_upload(
         body: BeginUpload,
         access: Annotated[AccessToken, writer],
+        background: BackgroundTasks,
     ) -> UploadResult | JSONResponse:
         """Start an upload. Returns a presigned PUT URL, or no URL when the bytes are already
         stored (`duplicate`) or the path already holds this exact file (`unchanged`)."""
         actor = access.subject or "unknown"
-        return await run(lambda: service().begin(body, actor))
+        result = await run(lambda: service().begin(body, actor))
+        if isinstance(result, UploadResult) and result.outcome == "duplicate":
+            background.add_task(wake_worker, settings)  # it may have queued a stage 1 job
+        return result
 
     @router.post("/{doc_id}/{version}/confirm", response_model=UploadResult)
     async def confirm_upload(

@@ -6,6 +6,7 @@ AGENTS.md §9). The filename in the key is sanitised; the real name lives in the
 
 import re
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from shared.config import Settings
@@ -86,6 +87,10 @@ class BlobStore:
                 return None
             raise
         return int(head["ContentLength"])
+
+    def download_to(self, key: str, dest: Path) -> None:
+        """Stream an object to a local file (stage workers; never held in memory)."""
+        self._client.download_file(self.bucket, key, str(dest))
 
     def put(self, key: str, body: bytes, content_type: str) -> None:
         self._client.put_object(Bucket=self.bucket, Key=key, Body=body, ContentType=content_type)
