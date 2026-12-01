@@ -325,3 +325,10 @@ def test_wake_without_configuration_is_503() -> None:
         "/internal/jobs/wake", headers={"Authorization": "Bearer test-token-123456"}
     )
     assert response.status_code == 503
+
+
+def test_runner_starts_on_boot() -> None:
+    runner = FakeRunner()
+    with _worker(runner):
+        pass
+    assert runner.woken == 1
