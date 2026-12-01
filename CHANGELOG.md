@@ -2,6 +2,20 @@
 
 One section per phase. Newest first.
 
+## Phase 4 — 2026-12-01 (parse and read exact text)
+
+**Added**
+- Locators `d_…@v/unit/b:N#start-end` and `units` / `blocks` tables (D-036, migration 0003).
+- Stage 2 on the worker: Xberg text-and-structure parse into pages, slides (with speaker notes and PowerPoint sections), sheets (50-row table blocks) and sections; parsed JSON in B2 `parsed/`.
+- LlamaParse v2 fallback for blank PDF pages and PDFs Xberg cannot read, with a monthly credit budget (D-038, migration 0004).
+- MCP `read(locator, expand, window, max_tokens, cursor)` and an outline in `get_file`.
+- `POST /internal/reprocess` to re-run a version from a stage.
+- Phase 4 exit test; deck and scanned-PDF sample generators.
+
+**Changed**
+- Phase 3 exit test accepts statuses past stage 1 (D-037).
+- Job lease 900 s; jobs whose version moved on are skipped.
+
 ## Unreleased — hosted web app (D-035)
 
 **Added**

@@ -64,11 +64,11 @@ Exit test: 20 mixed files upload with the API's own time (begin + confirm) < 1 s
 
 ### Phase 4 — Parse and read exact text
 
-- [ ] Stage 2 on Render: Xberg (text-and-structure mode, ML models off) into units and blocks; one file at a time, size/time caps; resumable jobs (D-014).
-- [ ] Parsed JSON in B2; `units`/`blocks` in Neon with locators.
-- [ ] LlamaParse fallback for scanned pages, Xberg errors/timeouts and unstructured layouts.
-- [ ] `get_file` outline; MCP `read(locator, expand, window, max_tokens)`.
-- [ ] Reprocess endpoint.
+- [x] Stage 2 on Render: Xberg (text-and-structure mode, ML models off) into units and blocks; one file at a time, size/time caps; resumable jobs (D-014).
+- [x] Parsed JSON in B2; `units`/`blocks` in Neon with locators.
+- [x] LlamaParse fallback for scanned pages and Xberg errors/timeouts (D-038); unstructured layouts deferred to Phase 5 evals (D-036).
+- [x] `get_file` outline; MCP `read(locator, expand, window, max_tokens, cursor)`.
+- [x] Reprocess endpoint (`POST /internal/reprocess`).
 
 Exit test: agent opens a deck outline, reads slide 7, expands to its section, quotes exact text with locator.
 
@@ -149,7 +149,7 @@ From `query-catalogue.md`. **Accepted:** numeric scope filters, department/owner
 | After 1 | Final region for every service |
 | After 2 | ~~Which harnesses to support first; accept query-catalogue additions~~ — decided: D-022, D-023 (plus D-024, user access control) |
 | After 3 | ~~Scheduled job sweep (lost wake calls)~~ — decided: D-033 |
-| After 4 | Xberg quality on our samples; LlamaParse share of pages vs its free credits; parsing in the API service or its own (D-014) |
+| After 4 | ~~Xberg quality; LlamaParse share; parsing service~~ — decided: D-039 |
 | After 5 | Embedding model and vector size |
 | After 6 | Taxonomy owner and review cadence |
 | After 7 | Write-back now, or straight to hardening |

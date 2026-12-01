@@ -5,10 +5,10 @@ Short, current state only. History lives in git, `CHANGELOG.md` and `docs/phases
 ## Now
 
 - **Current phase:** 4 — parse and read exact text (Phases 0–3 done, D-016, D-019, D-025, D-034)
-- **Status:** Phase 3 merged and live on dev (`07ec953`); exit tests (Phases 0–3) green on `main`. Phase 3 review fixes on branch `phase-4` (not yet merged/deployed); Phase 4 build not started
+- **Status:** Phase 4 built, merged and live on dev (PRs #7, #10, #11, #12); exit tests Phases 0–4 green on `main` (46697161885, 46697179847); gate **go** (D-039)
 - **Blocked on:** nothing
-- **Side track (D-035, user request):** hosted web app on Vercel (`web/`) with sign-in and a stored-files list; API `GET /v1/files` + CORS for `WEB_APP_URL`. Built and unit-tested on branch `web-ui`; [USER] setup in `docs/runbooks/web-app-setup.md` (Vercel project, `WEB_APP_URL` on Render, B2 CORS); T3 auth review done (no high/medium, lows fixed); then a live sign-in check
-- **Next:** merge `phase-4-exit` → gate: fresh-agent verification + review, agent part via MCP, `docs/phases/phase-4.md`, CHANGELOG, user decision
+- **Side track (D-035, user request):** hosted web app on Vercel (`web/`) with sign-in and a stored-files list; API `GET /v1/files` + CORS for `WEB_APP_URL`. Merged to `main` (PRs #8, #9); [USER] setup in `docs/runbooks/web-app-setup.md` (Vercel project, `WEB_APP_URL` on Render, B2 CORS); T3 auth review done (no high/medium, lows fixed); then a live sign-in check
+- **Next:** Phase 5 plan (chunk, index and search)
 
 ## Phase 4 checklist (`‖` = parallel; `docs/runbooks/phase-4-setup.md`)
 
@@ -21,7 +21,8 @@ Short, current state only. History lives in git, `CHANGELOG.md` and `docs/phases
 - [x] T2 `get_file` outline + MCP `read` (`shared/parsed.py`): verified on dev via MCP (deck outline, slide 7 + notes, section expand, cursor paging). Phase 3 exit test now accepts `parsed` (or a `parse` failure for its stub files) as "stage 1 done"
 - [x] T2 Reprocess endpoint: `POST /internal/reprocess` (`shared/reprocess.py`), internal token; parser recorded per unit
 - [x] T2 `tests/exit/test_phase_4.py`: generated 10-slide deck with PowerPoint sections + notes (outline, slide 7, section expand, exact quote + span), text PDF exact, scanned page via live LlamaParse (3 credits/run); green 3× in a row from `phase-4-exit` against dev (runs 46695383150, 46695864911, 46696190058; 16 exit tests incl. Phases 1–3)
-- [ ] T3 Fresh-agent verification + review; Phase 4 report; gate decisions (Xberg quality, LlamaParse share, parsing in its own service?)
+- [x] Fresh-agent verification (all PASS, 2026-12-01); two T3 reviews during the phase; report `docs/phases/phase-4.md`; CHANGELOG
+- [x] [USER] Gate decisions approved as proposed (D-039)
 
 Phases 0–3: done and approved (D-016, D-019, D-025, D-034); reports in `docs/phases/`.
 
