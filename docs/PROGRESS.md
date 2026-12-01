@@ -4,27 +4,24 @@ Short, current state only. History lives in git, `CHANGELOG.md` and `docs/phases
 
 ## Now
 
-- **Current phase:** 4 — parse and read exact text (Phases 0–3 done, D-016, D-019, D-025, D-034)
-- **Status:** Phase 4 built, merged and live on dev (PRs #7, #10, #11, #12); exit tests Phases 0–4 green on `main` (46697161885, 46697179847); gate **go** (D-039)
-- **Blocked on:** nothing
+- **Current phase:** 5 — chunk, index and search (Phases 0–4 done, D-016, D-019, D-025, D-034, D-039)
+- **Status:** Phase 4 done (`docs/phases/phase-4.md`). Phase 5 design and golden set drafted, awaiting approval
+- **Blocked on:** [USER] approval of `docs/phases/phase-5-design.md` and `evals/golden.json`
 - **Side track (D-035, user request):** hosted web app on Vercel (`web/`) with sign-in and a stored-files list; API `GET /v1/files` + CORS for `WEB_APP_URL`. Merged to `main` (PRs #8, #9); [USER] setup in `docs/runbooks/web-app-setup.md` (Vercel project, `WEB_APP_URL` on Render, B2 CORS); T3 auth review done (no high/medium, lows fixed); then a live sign-in check
-- **Next:** Phase 5 plan (chunk, index and search)
+- **Next:** on approval: chunker + collections (parallel) → stage 5 → search tools → evals and exit test
 
-## Phase 4 checklist (`‖` = parallel; `docs/runbooks/phase-4-setup.md`)
+## Phase 5 checklist (`‖` = parallel; design `docs/phases/phase-5-design.md`)
 
-- [x] [USER] LlamaParse account (free, no card) + `LLAMA_CLOUD_API_KEY` on `deephold-worker-dev` and GitHub `dev` — worker health `key accepted` (exit run 46688725071)
-- [x] [USER] Sample files uploaded 2026-12-01 (19 outside `/_exit/`): 10-slide deck, 56-page report PDF, 3 text PDFs, scanned invoice + phone-photo PDF, 2 DOCX, Hindi PDF + DOCX, 2 XLSX, CSV, TXT, MD
-- [x] T2 Spike: Xberg on the worker (2026-12-01, local, `xberg==1.5.4`): no dependencies, 75 MB Linux wheel / 134 MB installed. OCR off, pages + document structure on: 10-slide PPTX, DOCX with headings/list/table, 2-sheet XLSX, 60-page PDF with tables each < 0.1 s, peak RSS 49–58 MB (fits 512 MB). Units: slides (with `speaker_notes`), sheets (`sheet_name`), pages; blocks: heading (with level), paragraph, list/list_item, table, each with its page. A scanned (image-only) page comes back `is_blank` with no text → that page goes to LlamaParse. API is async (`await xberg.extract(...)`). Re-check memory on Render with real samples
-- [x] T3 Locator + `units` / `blocks` schema and migration; parsed JSON layout in B2 — approved D-036 (`docs/phases/phase-4-design.md`); `shared/locator.py`, migration `0003` (also queues `parse` for files already at `metadata_extracted`)
-- [x] T2 Stage 2 on the worker (`workers/stage2.py`): built and unit-tested locally on all 19 samples; not yet run on Render. Encrypted files and unparsed types (images, HTML, DOC/PPT) stay at `metadata_extracted`; files Xberg rejects fail at once. PowerPoint sections read from `presentation.xml` (Xberg does not report them)
-- [x] T2 LlamaParse fallback (`workers/llamaparse.py`, D-038): blank PDF pages and unreadable PDFs (≤ 100 pages), credits reserved in `llamaparse_usage` (stop at 80 %); unit-tested with a mock transport; verified on dev 2026-12-01: both sample scans OCR'd at `cost_effective` (invoice table and meeting-notes headings/lists/table exact). "Unstructured layouts" deferred to Phase 5 (D-036)
-- [x] T2 `get_file` outline + MCP `read` (`shared/parsed.py`): verified on dev via MCP (deck outline, slide 7 + notes, section expand, cursor paging). Phase 3 exit test now accepts `parsed` (or a `parse` failure for its stub files) as "stage 1 done"
-- [x] T2 Reprocess endpoint: `POST /internal/reprocess` (`shared/reprocess.py`), internal token; parser recorded per unit
-- [x] T2 `tests/exit/test_phase_4.py`: generated 10-slide deck with PowerPoint sections + notes (outline, slide 7, section expand, exact quote + span), text PDF exact, scanned page via live LlamaParse (3 credits/run); green 3× in a row from `phase-4-exit` against dev (runs 46695383150, 46695864911, 46696190058; 16 exit tests incl. Phases 1–3)
-- [x] Fresh-agent verification (all PASS, 2026-12-01); two T3 reviews during the phase; report `docs/phases/phase-4.md`; CHANGELOG
-- [x] [USER] Gate decisions approved as proposed (D-039)
-
-Phases 0–3: done and approved (D-016, D-019, D-025, D-034); reports in `docs/phases/`.
+- [ ] [USER] Approve the Phase 5 design (chunks, collections, RRF, scope) and the golden set `evals/golden.json` (20 questions; edit freely)
+- [ ] [USER] Only if Voyage's no-card rate limit (~3 req/min) blocks search: add a payment method in Voyage (grant stays free) or accept MiniLM
+- [ ] T3 Design approval → D-040; update design.md
+- [ ] T2 Stage 4 chunker + `chunks` table (migration 0005, also trigram index on `blocks.text`) ‖
+- [ ] T2 Qdrant `{env}_chunks` / `{env}_files` collections, payload indexes, int8 quantisation ‖
+- [ ] T2 Stage 5: Voyage embedding with a rate limiter, BM25 via Qdrant inference, upsert, old-version cleanup, delete/restore flags
+- [ ] T3 `semantic_search` (dense/sparse/hybrid, weighted RRF, per-method scores) + scope pre-filter
+- [ ] T2 `keyword_search` (bm25 in Qdrant; exact/phrase/regex in Postgres), file and chunk level
+- [ ] T2 `evals/run.py` recall@5 per mode; `tests/exit/test_phase_5.py` (recall ≥ 15/20, scope never leaks)
+- [ ] T3 Fresh-agent verification + review; Phase 5 report; gate decision (embedding model and vector size)
 
 ## Parked (later phases — do not build yet)
 
