@@ -39,7 +39,7 @@ def test_deep_health_fails_closed_without_configured_token() -> None:
     ("module", "expected"),
     [
         (api.main, {"b2", "neon", "qdrant", "worker_roundtrip"}),
-        (workers.app, {"b2", "neon", "qdrant", "voyage", "groq"}),
+        (workers.app, {"b2", "neon", "qdrant", "voyage", "groq", "llamaparse"}),
     ],
 )
 def test_deep_health_reports_missing_config_by_name(module: object, expected: set[str]) -> None:

@@ -85,3 +85,5 @@ services:
         sync: false
       - key: GROQ_API_KEY
         sync: false
+      - key: LLAMA_CLOUD_API_KEY
+        sync: false

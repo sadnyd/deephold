@@ -38,6 +38,8 @@ jobs:
       B2_BUCKET: ${{ vars.B2_BUCKET }}
       B2_KEY_ID: ${{ secrets.B2_KEY_ID }}
       B2_APPLICATION_KEY: ${{ secrets.B2_APPLICATION_KEY }}
+      # Phase 4: LlamaParse fallback (D-014).
+      LLAMA_CLOUD_API_KEY: ${{ secrets.LLAMA_CLOUD_API_KEY }}
     steps:
       - uses: actions/checkout@v7
 

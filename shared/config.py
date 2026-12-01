@@ -58,6 +58,9 @@ class Settings(BaseSettings):
     groq_api_key: SecretStr | None = None
     groq_model: str = "openai/gpt-oss-120b"
 
+    # LlamaParse (LlamaCloud): parse fallback for scans and hard layouts (D-014), worker only.
+    llama_cloud_api_key: SecretStr | None = None
+
     def secret_values(self) -> list[str]:
         """Every configured secret value, so error messages can be scrubbed before returning."""
         secrets = [
@@ -67,6 +70,7 @@ class Settings(BaseSettings):
             self.qdrant_api_key,
             self.voyage_api_key,
             self.groq_api_key,
+            self.llama_cloud_api_key,
         ]
         values = [s.get_secret_value() for s in secrets if s is not None]
         if self.database_url is not None:
