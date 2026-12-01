@@ -7,7 +7,7 @@ Short, current state only. History lives in git, `CHANGELOG.md` and `docs/phases
 - **Current phase:** 0 — Accounts, repository and deployment pipeline
 - **Status:** deploy pipeline live on Render (dev); exit test passed 3 runs in a row (2026-12-01)
 - **Blocked on:** nothing; all Phase 0 accounts exist (no card on any)
-- **Next:** independent verification → Phase 0 gate review → user approves Phase 1
+- **Next:** user approves the Phase 0 gate (`docs/phases/phase-0.md`) → start Phase 1
 
 ## Phase 0 checklist
 
@@ -27,7 +27,8 @@ Short, current state only. History lives in git, `CHANGELOG.md` and `docs/phases
 - [x] [USER] Secrets and variables in GitHub (step 3)
 - [x] [USER] First deploy via GitHub Actions → Render (step 4)
 - [x] Exit test passes in the cloud 3 runs in a row, no skips (runs 46572550857, 46573302640, 46573380573)
-- [ ] Gate review written in `docs/phases/phase-0.md`; user approves Phase 1
+- [x] Independent verification passed; gate review written in `docs/phases/phase-0.md`
+- [ ] [USER] Approve the Phase 0 gate
 
 ## Parked (later phases — do not build yet)
 
@@ -37,4 +38,4 @@ Short, current state only. History lives in git, `CHANGELOG.md` and `docs/phases
 
 ## Free-tier usage
 
-Nothing consumed yet. Phase 0 uses only Render free web service hours (750 h/workspace/month; sleeping services use none).
+Render: a few build minutes and awake minutes (of 750 h/month). GitHub Actions: ~20 short runs. B2, Neon, Qdrant, WorkOS, Voyage, Groq: nothing consumed yet.

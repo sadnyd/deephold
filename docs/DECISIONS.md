@@ -7,7 +7,7 @@ Append-only. One entry per decision: id, date, decision, reason, status. Gate de
 | D-001 | 2026-12-01 | Stack: R2, Neon, Qdrant Cloud, Modal, Cloud Run, WorkOS AuthKit, Voyage, Groq, LlamaParse (optional) | Free tiers, cloud only, compatible platforms (`architecture.md`) | Amended by D-011, D-013, D-015 |
 | D-002 | 2026-12-01 | Fiscal year April–March is the workspace default for period tags | User decision in design review | Accepted |
 | D-003 | 2026-12-01 | Region: Singapore. Cloud Run + Artifact Registry `asia-southeast1`; Neon AWS `ap-southeast-1`; R2 location hint APAC; Qdrant free cluster in Singapore or nearest Asia region offered; Modal region not selectable on free plan (runs mostly in US) | User is in India; Neon has no Mumbai region, Singapore is the closest region all services share | Superseded by D-012 |
-| D-004 | 2026-12-01 | Single repo, single folder; `uv` with lockfile; app (not library) layout | Manageability; reproducible builds in CI and Cloud Run | Accepted |
+| D-004 | 2026-12-01 | Single repo, single folder; `uv` with lockfile; app (not library) layout | Manageability; reproducible builds in CI and Cloud Run | Accepted ("Cloud Run" in the reason now reads Render, D-013) |
 | D-005 | — | Accept query-catalogue additions into the plan (email, HTML, VTT/SRT, images, numeric scope filters, department field) | Found while simulating common queries (`query-catalogue.md`) | **Open — Phase 2 gate** |
 | D-006 | 2026-12-01 | GitHub → GCP auth via Workload Identity Federation; no JSON keys | No long-lived credentials in GitHub | Superseded by D-010 (no Google Cloud) |
 | D-007 | 2026-12-01 | Push to `main` deploys **dev** only; prod is a manual workflow run | Agents work on dev; user promotes | Accepted |
