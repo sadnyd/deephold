@@ -35,11 +35,23 @@ def wake_worker(settings: Settings) -> None:
         log.info("worker wake not acknowledged", extra={"fields": {"error": type(exc).__name__}})
 
 
+_blob_stores: dict[int, BlobStore] = {}
+
+
+def _blob_store(settings: Settings) -> BlobStore:
+    """One boto3 client per Settings object (per process in production): creating a client and
+    its connection pool on every request adds hundreds of milliseconds."""
+    store = _blob_stores.get(id(settings))
+    if store is None:
+        store = _blob_stores.setdefault(id(settings), BlobStore(settings))
+    return store
+
+
 def make_upload_service(settings: Settings) -> UploadService:
     if settings.database_url is None:
         raise UploadError(503, "uploads are not configured on this server")
     try:
-        blobs = BlobStore(settings)
+        blobs = _blob_store(settings)
     except RuntimeError as exc:
         raise UploadError(503, "uploads are not configured on this server") from exc
     return UploadService(

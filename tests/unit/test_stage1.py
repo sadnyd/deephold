@@ -1,127 +1,30 @@
 """Stage 1: type sniffing and file metadata on generated samples; job runner (no network)."""
 
 import hashlib
-import io
-import zipfile
 from pathlib import Path
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
-from pypdf import PdfWriter
 
 from shared.config import Settings
+from tests.samples import DE, EN, ENCRYPTED_PACKAGE, mixed_set
+from tests.samples import blank_pdf as _blank_pdf
+from tests.samples import docx as _docx
+from tests.samples import pptx as _pptx
+from tests.samples import text_pdf as _text_pdf
+from tests.samples import xlsx as _xlsx
+from tests.samples import zip_parts as _zip
 from workers.app import create_app
 from workers.jobs import Job, PermanentError, Runner, VersionToProcess, run_metadata_stage
-from workers.stage1 import ENCRYPTED_PACKAGE, detect_language, extract, sniff
-
-EN = (
-    "The quarterly finance review covers cloud spending, payroll and office costs. "
-    "Cloud costs grew eighteen percent, mainly because of the new data platform."
-)
-DE = (
-    "Der Quartalsbericht beschreibt die Ausgaben für Cloud-Dienste, Gehälter und Büros. "
-    "Die Kosten sind gestiegen, vor allem wegen der neuen Datenplattform im Unternehmen."
-)
+from workers.stage1 import detect_language, extract, sniff
 
 
 def _write(tmp_path: Path, name: str, data: bytes) -> Path:
     path = tmp_path / name
     path.write_bytes(data)
     return path
-
-
-def _text_pdf(text: str) -> bytes:
-    """A one-page PDF with real text, written by hand (pypdf cannot add text)."""
-    stream = f"BT /F1 12 Tf 72 720 Td ({text}) Tj ET".encode()
-    objects = [
-        b"<< /Type /Catalog /Pages 2 0 R >>",
-        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R "
-        b"/Resources << /Font << /F1 5 0 R >> >> >>",
-        b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"\nendstream",
-        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-        b"<< /Title (FY25 Finance Review) /Author (Finance Team) >>",
-    ]
-    out = io.BytesIO()
-    out.write(b"%PDF-1.4\n")
-    offsets = []
-    for i, body in enumerate(objects, start=1):
-        offsets.append(out.tell())
-        out.write(f"{i} 0 obj\n".encode() + body + b"\nendobj\n")
-    xref = out.tell()
-    out.write(f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode())
-    for off in offsets:
-        out.write(f"{off:010d} 00000 n \n".encode())
-    out.write(
-        f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R /Info 6 0 R >>\n"
-        f"startxref\n{xref}\n%%EOF\n".encode()
-    )
-    return out.getvalue()
-
-
-def _blank_pdf(pages: int, password: str | None = None) -> bytes:
-    writer = PdfWriter()
-    for _ in range(pages):
-        writer.add_blank_page(612, 792)
-    writer.add_metadata({"/Title": "Scanned contract"})
-    if password:
-        writer.encrypt(user_password=password, owner_password=password)
-    out = io.BytesIO()
-    writer.write(out)
-    return out.getvalue()
-
-
-CORE = (
-    '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/'
-    'core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" '
-    'xmlns:dcterms="http://purl.org/dc/terms/"><dc:title>Board Deck</dc:title>'
-    "<dc:creator>Asha</dc:creator><dcterms:created>2025-04-01T10:00:00Z</dcterms:created>"
-    "</cp:coreProperties>"
-)
-
-
-def _zip(parts: dict[str, str]) -> bytes:
-    out = io.BytesIO()
-    with zipfile.ZipFile(out, "w") as zf:
-        for name, body in parts.items():
-            zf.writestr(name, body)
-    return out.getvalue()
-
-
-def _docx(text: str) -> bytes:
-    w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
-    return _zip(
-        {
-            "docProps/core.xml": CORE,
-            "docProps/app.xml": (
-                '<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/'
-                'extended-properties"><Pages>3</Pages></Properties>'
-            ),
-            "word/document.xml": f'<w:document xmlns:w="{w}"><w:body><w:p><w:r><w:t>{text}'
-            "</w:t></w:r></w:p></w:body></w:document>",
-        }
-    )
-
-
-def _pptx(slides: int) -> bytes:
-    a = "http://schemas.openxmlformats.org/drawingml/2006/main"
-    parts = {"docProps/core.xml": CORE, "ppt/presentation.xml": "<p/>"}
-    for i in range(1, slides + 1):
-        parts[f"ppt/slides/slide{i}.xml"] = f'<s xmlns:a="{a}"><a:t>{EN}</a:t></s>'
-    return _zip(parts)
-
-
-def _xlsx() -> bytes:
-    s = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
-    return _zip(
-        {
-            "xl/workbook.xml": f'<workbook xmlns="{s}"><sheets><sheet name="Opex"/>'
-            '<sheet name="Capex"/></sheets></workbook>',
-            "xl/sharedStrings.xml": f'<sst xmlns="{s}"><si><t>Cloud</t></si></sst>',
-        }
-    )
 
 
 # --- extraction --------------------------------------------------------------------------------
@@ -332,3 +235,14 @@ def test_runner_starts_on_boot() -> None:
     with _worker(runner):
         pass
     assert runner.woken == 1
+
+
+def test_mixed_set_matches_stage1(tmp_path: Path) -> None:
+    """The exit-test samples produce the stage 1 results the exit test expects."""
+    samples = mixed_set("unit-run")
+    assert len(samples) == 20 and len({s.name for s in samples}) == 20
+    for sample in samples:
+        mime, meta = extract(_write(tmp_path, sample.name, sample.data), sample.name)
+        assert mime == sample.mime, sample.name
+        for key, value in sample.meta.items():
+            assert meta.get(key) == value, (sample.name, key, meta.get(key))

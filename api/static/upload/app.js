@@ -203,11 +203,7 @@ async function uploadOne(file, path, token, setStatus) {
   if (result.outcome === "duplicate") return "Stored (same bytes already uploaded) · v" + result.version;
 
   setStatus("Uploading…");
-  const put = await fetch(result.upload.url, {
-    method: "PUT",
-    headers: result.upload.headers,
-    body: buffer,
-  });
+  const put = await putToStorage(result.upload, buffer, setStatus);
   if (!put.ok) throw new Error("storage refused the upload (HTTP " + put.status + ")");
 
   setStatus("Confirming…");
@@ -217,6 +213,33 @@ async function uploadOne(file, path, token, setStatus) {
   );
   if (!confirmed.response.ok) throw new Error(errorText(confirmed));
   return "Uploaded · v" + result.version + " · " + confirmed.body.status;
+}
+
+// PUT to the presigned URL, up to 3 attempts on a stall, a dropped connection or a B2 500/503
+// (Backblaze asks clients to retry those). Safe to repeat: the URL names one fixed key.
+async function putToStorage(upload, buffer, setStatus) {
+  const attempts = 3;
+  for (let attempt = 1; ; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 60000);
+    try {
+      const response = await fetch(upload.url, {
+        method: "PUT",
+        headers: upload.headers,
+        body: buffer,
+        signal: controller.signal,
+      });
+      if ((response.status !== 500 && response.status !== 503) || attempt >= attempts) {
+        return response;
+      }
+    } catch (err) {
+      if (attempt >= attempts) throw new Error("storage did not respond; try again");
+    } finally {
+      clearTimeout(timer);
+    }
+    setStatus("Uploading… (retrying)");
+    await new Promise((resolve) => setTimeout(resolve, 1000 * attempt));
+  }
 }
 
 function errorText(result) {

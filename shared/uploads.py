@@ -24,6 +24,7 @@ from typing import Annotated, Any, Literal, Protocol
 from pydantic import BaseModel, Field, StringConstraints
 
 from shared.blobstore import PresignedPut, raw_key
+from shared.db import statement, transaction
 from shared.scope import normalize_name
 
 METADATA_STAGE = "metadata"
@@ -231,24 +232,19 @@ class UploadService:
 
 
 class PostgresUploadDB:
-    """`UploadDB` on Neon. Each method is one short transaction."""
+    """`UploadDB` on Neon, written for few round trips (see `shared/db.py`).
+
+    `begin` is one pipelined transaction: create-if-missing, lock and look up go out together
+    (one round trip), the inserts go with the commit (a second). `get_version` and
+    `mark_uploaded` are single autocommit statements (one round trip each).
+    """
 
     def __init__(self, database_url: str) -> None:
         self._url = database_url
 
     @contextmanager
     def _tx(self) -> Iterator[Any]:
-        import psycopg
-        from psycopg.rows import dict_row
-
-        with (
-            psycopg.connect(
-                self._url, connect_timeout=10, prepare_threshold=None, row_factory=dict_row
-            ) as conn,
-            conn.transaction(),
-            conn.cursor() as cur,
-        ):
-            cur.execute("SET LOCAL statement_timeout = 5000")
+        with transaction(self._url, 5000) as cur:
             yield cur
 
     def begin(
@@ -263,74 +259,84 @@ class PostgresUploadDB:
         key_for: Callable[[str, int], str],
     ) -> Reserved:
         name = path.rsplit("/", 1)[1]
+        params = {
+            "new_doc_id": new_doc_id(),
+            "ws": workspace,
+            "path": path,
+            "name": name,
+            "norm": normalize_name(name),
+            "actor": actor,
+            "sha": sha256,
+            "size": size_bytes,
+        }
         with self._tx() as cur:
-            # Create the document at this path if there is none; then lock it, so concurrent
-            # uploads to one path get consecutive version numbers.
+            # 1. Create the document at this path if there is none.
             cur.execute(
                 """
                 INSERT INTO documents (doc_id, workspace_id, path, name, name_norm, created_by)
-                VALUES (%(doc_id)s, %(ws)s, %(path)s, %(name)s, %(norm)s, %(actor)s)
+                VALUES (%(new_doc_id)s, %(ws)s, %(path)s, %(name)s, %(norm)s, %(actor)s)
                 ON CONFLICT (workspace_id, path) WHERE deleted_at IS NULL DO NOTHING
                 """,
-                {
-                    "doc_id": new_doc_id(),
-                    "ws": workspace,
-                    "path": path,
-                    "name": name,
-                    "norm": normalize_name(name),
-                    "actor": actor,
-                },
+                params,
             )
+            # 2. Lock it, so concurrent uploads to one path get consecutive version numbers.
+            cur.execute(
+                "SELECT 1 FROM documents WHERE workspace_id = %(ws)s AND path = %(path)s"
+                " AND deleted_at IS NULL FOR UPDATE",
+                params,
+            )
+            # 3. Everything the decision needs, read after the lock (a new snapshot per
+            #    statement under READ COMMITTED): latest version, a pending retry, the next
+            #    version number and a stored copy of the same bytes.
             cur.execute(
                 """
-                SELECT d.doc_id, d.latest_version, v.sha256, v.status
+                SELECT d.doc_id, d.latest_version, v.sha256 AS latest_sha,
+                       v.status AS latest_status,
+                       (SELECT coalesce(max(version), 0) + 1 FROM document_versions
+                         WHERE doc_id = d.doc_id) AS next_version,
+                       r.version AS retry_version, r.blob_key AS retry_key,
+                       s.doc_id AS src_doc, s.version AS src_version, s.blob_key AS src_key,
+                       s.status AS src_status, s.mime_detected AS src_mime,
+                       s.file_meta AS src_meta
                 FROM documents d
                 LEFT JOIN document_versions v
                        ON v.doc_id = d.doc_id AND v.version = d.latest_version
+                LEFT JOIN LATERAL (
+                    SELECT version, blob_key FROM document_versions
+                    WHERE doc_id = d.doc_id AND sha256 = %(sha)s AND size_bytes = %(size)s
+                      AND status = 'pending_upload'
+                    ORDER BY version DESC LIMIT 1
+                ) r ON true
+                LEFT JOIN LATERAL (
+                    SELECT v2.doc_id, v2.version, v2.blob_key, v2.status, v2.mime_detected,
+                           v2.file_meta
+                    FROM document_versions v2 JOIN documents d2 ON d2.doc_id = v2.doc_id
+                    WHERE d2.workspace_id = %(ws)s AND v2.sha256 = %(sha)s
+                      AND v2.size_bytes = %(size)s
+                      AND v2.status NOT IN ('pending_upload', 'failed')
+                      AND v2.dedup_of_doc_id IS NULL
+                    ORDER BY v2.confirmed_at LIMIT 1
+                ) s ON true
                 WHERE d.workspace_id = %(ws)s AND d.path = %(path)s AND d.deleted_at IS NULL
-                FOR UPDATE OF d
                 """,
-                {"ws": workspace, "path": path},
+                params,
             )
-            doc = cur.fetchone()
-            doc_id: str = doc["doc_id"]
-            if doc["latest_version"] > 0 and doc["sha256"] == sha256:
-                return Reserved(doc_id, doc["latest_version"], doc["status"], "unchanged")
+            row = cur.fetchone()
+            doc_id: str = row["doc_id"]
 
-            # A retry before the PUT: hand out a fresh URL for the same pending version.
-            cur.execute(
-                "SELECT version, blob_key FROM document_versions WHERE doc_id = %(doc_id)s"
-                " AND sha256 = %(sha)s AND size_bytes = %(size)s AND status = 'pending_upload'"
-                " ORDER BY version DESC LIMIT 1",
-                {"doc_id": doc_id, "sha": sha256, "size": size_bytes},
-            )
-            retry = cur.fetchone()
-            if retry is not None:
+            if row["latest_version"] > 0 and row["latest_sha"] == sha256:
+                return Reserved(doc_id, row["latest_version"], row["latest_status"], "unchanged")
+            if row["retry_version"] is not None:
+                # A retry before the PUT: hand out a fresh URL for the same pending version.
                 return Reserved(
-                    doc_id, retry["version"], "pending_upload", "upload_required", retry["blob_key"]
+                    doc_id,
+                    row["retry_version"],
+                    "pending_upload",
+                    "upload_required",
+                    row["retry_key"],
                 )
 
-            cur.execute(
-                "SELECT coalesce(max(version), 0) + 1 AS next FROM document_versions"
-                " WHERE doc_id = %(doc_id)s",
-                {"doc_id": doc_id},
-            )
-            version: int = cur.fetchone()["next"]
-
-            # Same bytes already stored and processed in this workspace: reference them.
-            cur.execute(
-                """
-                SELECT v.doc_id, v.version, v.blob_key, v.status, v.mime_detected, v.file_meta
-                FROM document_versions v JOIN documents d ON d.doc_id = v.doc_id
-                WHERE d.workspace_id = %(ws)s AND v.sha256 = %(sha)s AND v.size_bytes = %(size)s
-                  AND v.status NOT IN ('pending_upload', 'failed')
-                  AND v.dedup_of_doc_id IS NULL
-                ORDER BY v.confirmed_at
-                LIMIT 1
-                """,
-                {"ws": workspace, "sha": sha256, "size": size_bytes},
-            )
-            src = cur.fetchone()
+            version: int = row["next_version"]
             common = {
                 "doc_id": doc_id,
                 "version": version,
@@ -339,7 +345,8 @@ class PostgresUploadDB:
                 "mime": mime_type,
                 "actor": actor,
             }
-            if src is not None:
+            if row["src_doc"] is not None:
+                # Same bytes already stored and processed in this workspace: reference them.
                 cur.execute(
                     """
                     INSERT INTO document_versions
@@ -352,12 +359,12 @@ class PostgresUploadDB:
                     """,
                     {
                         **common,
-                        "mime_detected": src["mime_detected"],
-                        "blob_key": src["blob_key"],
-                        "src_doc": src["doc_id"],
-                        "src_version": src["version"],
-                        "status": src["status"],
-                        "file_meta": _jsonb(src["file_meta"]),
+                        "mime_detected": row["src_mime"],
+                        "blob_key": row["src_key"],
+                        "src_doc": row["src_doc"],
+                        "src_version": row["src_version"],
+                        "status": row["src_status"],
+                        "file_meta": _jsonb(row["src_meta"]),
                     },
                 )
                 cur.execute(
@@ -365,7 +372,7 @@ class PostgresUploadDB:
                     " WHERE doc_id = %(doc_id)s",
                     common,
                 )
-                if src["status"] == "uploaded":
+                if row["src_status"] == "uploaded":
                     # The source has not been through stage 1 yet; give this version its own job
                     # so it does not stay `uploaded` with nothing queued.
                     cur.execute(
@@ -377,9 +384,9 @@ class PostgresUploadDB:
                 return Reserved(
                     doc_id,
                     version,
-                    src["status"],
+                    row["src_status"],
                     "duplicate",
-                    duplicate_of=f"{src['doc_id']}@{src['version']}",
+                    duplicate_of=f"{row['src_doc']}@{row['src_version']}",
                 )
 
             blob_key = key_for(doc_id, version)
@@ -396,7 +403,7 @@ class PostgresUploadDB:
             return Reserved(doc_id, version, "pending_upload", "upload_required", blob_key)
 
     def get_version(self, workspace: str, doc_id: str, version: int) -> PendingVersion | None:
-        with self._tx() as cur:
+        with statement(self._url) as cur:
             cur.execute(
                 """
                 SELECT v.doc_id, v.version, d.path, v.status, v.size_bytes, v.blob_key
@@ -410,32 +417,36 @@ class PostgresUploadDB:
         return PendingVersion(**row) if row else None
 
     def mark_uploaded(self, doc_id: str, version: int) -> str:
-        with self._tx() as cur:
+        """One atomic statement: mark the version uploaded, make it the latest, queue stage 1.
+        A repeat call changes nothing and returns the current status."""
+        with statement(self._url) as cur:
             cur.execute(
                 """
-                UPDATE document_versions
-                SET status = 'uploaded', confirmed_at = now(), status_at = now()
-                WHERE doc_id = %(doc_id)s AND version = %(version)s
-                  AND status = 'pending_upload'
+                WITH u AS (
+                    UPDATE document_versions
+                    SET status = 'uploaded', confirmed_at = now(), status_at = now()
+                    WHERE doc_id = %(doc_id)s AND version = %(version)s
+                      AND status = 'pending_upload'
+                    RETURNING doc_id, version, status
+                ), d AS (
+                    UPDATE documents
+                    SET latest_version = greatest(documents.latest_version, u.version),
+                        updated_at = now()
+                    FROM u WHERE documents.doc_id = u.doc_id
+                    RETURNING 1
+                ), j AS (
+                    INSERT INTO ingestion_jobs (doc_id, version, stage)
+                    SELECT doc_id, version, %(stage)s FROM u
+                    ON CONFLICT (doc_id, version, stage) DO NOTHING
+                    RETURNING 1
+                )
+                SELECT coalesce(
+                    (SELECT status FROM u),
+                    (SELECT status FROM document_versions
+                      WHERE doc_id = %(doc_id)s AND version = %(version)s)
+                ) AS status
                 """,
-                {"doc_id": doc_id, "version": version},
-            )
-            if cur.rowcount == 1:
-                cur.execute(
-                    "UPDATE documents SET latest_version = greatest(latest_version, %(version)s),"
-                    " updated_at = now() WHERE doc_id = %(doc_id)s",
-                    {"doc_id": doc_id, "version": version},
-                )
-                cur.execute(
-                    "INSERT INTO ingestion_jobs (doc_id, version, stage)"
-                    " VALUES (%(doc_id)s, %(version)s, %(stage)s)"
-                    " ON CONFLICT (doc_id, version, stage) DO NOTHING",
-                    {"doc_id": doc_id, "version": version, "stage": METADATA_STAGE},
-                )
-            cur.execute(
-                "SELECT status FROM document_versions"
-                " WHERE doc_id = %(doc_id)s AND version = %(version)s",
-                {"doc_id": doc_id, "version": version},
+                {"doc_id": doc_id, "version": version, "stage": METADATA_STAGE},
             )
             status: str = cur.fetchone()["status"]
         return status

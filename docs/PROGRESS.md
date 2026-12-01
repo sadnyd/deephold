@@ -5,9 +5,9 @@ Short, current state only. History lives in git, `CHANGELOG.md` and `docs/phases
 ## Now
 
 - **Current phase:** 3 — store and find files (Phases 0–2 done, D-016, D-019, D-025)
-- **Status:** Phase 3 parts 1–2 merged (PR #2 `da110ad`, PR #3 `3b72f6e`) and live on dev; exit tests (Phases 0–2) green ×2 on each merge
+- **Status:** Phase 3 PRs #2–#5 merged and live on dev (latest `369343c`); exit tests (Phases 0–2) green ×2 on each merge
 - **Blocked on:** nothing
-- **Next:** push the boot-time runner + page retry fixes → `tests/exit/test_phase_3.py` → T3 review
+- **Next:** merge PR → exit tests green on main → agent part via MCP → T3 verification + security review → Phase 3 report
 
 ## Phase 3 checklist (`‖` = parallel)
 
@@ -26,7 +26,9 @@ Live check on dev (2026-12-01, via MCP from an allowlisted writer): `upload_file
 - [x] T2 Soft delete + restore — built and live-checked on dev (D-029: REST `/v1/files` + MCP `delete_file` / `restore_file`, `list_files(include_deleted)`)
 - [ ] T2 MCP `upload_file` (write scope) — built (`api/file_tools.py`; base64, 10 MB cap checked before decoding, D-028), unit-tested; not yet run against Neon/B2
 - [x] T1 Upload web page — `/upload` (`api/upload_page.py`, `api/static/upload/`; AuthKit code + PKCE via CIMD client, server-side code exchange, strict CSP); live: user signed in and uploaded a file
-- [ ] T2 Unit + integration tests; `tests/exit/test_phase_3.py`; exit tests 3× green
+- [x] [USER] GitHub `dev` environment: `DATABASE_URL`, `B2_KEY_ID`, `B2_APPLICATION_KEY` secrets + `B2_ENDPOINT`, `B2_BUCKET` variables (`docs/runbooks/phase-3-setup.md` §4)
+- [x] T2 `tests/exit/test_phase_3.py` (D-031/D-032, automated part) — all exit tests (Phases 0–3, 12) green 3× in a row from `phase-3` against dev: runs 46632706657, 46632955413, 46633208382 (API time max 0.68 s at 63 ms RTT, 0.10 s at 6 ms; B2 PUT max 2.4 s). Fixes found on the way: Neon pooling + fewer round trips, B2 client reuse, B2 PUT retry on stall/500/503 (test + page)
+- [ ] Agent part of the exit test via MCP, recorded in `docs/phases/phase-3.md`
 - [ ] T3 Fresh-agent verification + security review (upload auth, presigned URLs, regex input; `/mcp` has no request-body size limit, so a huge `upload_file` call is read into memory before the 10 MB check)
 
 Phases 0–2: done and approved (D-016, D-019, D-025); reports in `docs/phases/`.
@@ -39,6 +41,7 @@ Phases 0–2: done and approved (D-016, D-019, D-025); reports in `docs/phases/`
 - Query-catalogue: numeric scope filters (Phase 6/8) and department/owner (Phase 6) accepted (D-023); email, HTML/VTT/SRT, images not now.
 - Scheduled job sweep (D-015: GitHub Actions `schedule` → `/internal/jobs/wake`) to pick up jobs whose wake call was lost; the cadence costs Actions minutes on a private repo — decide before the Phase 3 gate.
 - Clean-up of `pending_upload` versions that are never confirmed (and their B2 objects).
+- Each exit-test run leaves 21 soft-deleted test files (rows + B2 bytes) under `/_exit/phase3/`; add a hard purge for test data before it matters.
 - `find_files` fuzzy mode scores every row instead of using the trigram index; fine at catalog sizes now.
 
 ## Free-tier usage
