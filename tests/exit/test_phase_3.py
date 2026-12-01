@@ -143,6 +143,23 @@ def _upload(service: UploadService, path: str, sample: Sample) -> UploadResult:
     return confirmed
 
 
+def _neon_rtt_ms() -> float:
+    """Median `SELECT 1` time on a pooled connection: explains slow runs from far runners."""
+    import statistics
+
+    from shared.db import statement
+
+    url = SETTINGS.database_url.get_secret_value() if SETTINGS.database_url else ""
+    samples = []
+    for _ in range(5):
+        t0 = time.perf_counter()
+        with statement(url) as cur:
+            cur.execute("SELECT 1")
+            cur.fetchone()
+        samples.append((time.perf_counter() - t0) * 1000)
+    return statistics.median(samples)
+
+
 def _require_uploads(run: dict[str, Any]) -> None:
     missing = [s.name for s in run["samples"] if s.name not in run["results"]]
     if missing:
@@ -154,6 +171,7 @@ def test_20_mixed_files_upload_in_under_a_second_each(run: dict[str, Any]) -> No
     """D-032: the API's own time per upload (begin + confirm) is under 1 s; the client's PUT of
     the bytes straight to B2 is B2's latency and gets a looser cap."""
     run["catalog"].list_files(None, "path", 1, None, 500)  # wake Neon before timing
+    print(f"neon round trip from this runner: {_neon_rtt_ms():.0f} ms (median of 5)")
     for sample in run["samples"]:
         path = f"{run['folder']}/{sample.name}"
         result = _upload(run["service"], path, sample)

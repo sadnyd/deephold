@@ -214,14 +214,16 @@ class Catalog:
     def _rows(self, q: Query) -> list[dict[str, Any]]:
         import psycopg
 
-        with self._cursor() as cur:
-            try:
+        # Pipelined transaction: errors surface when results are read or at commit, so the
+        # whole block is inside the try.
+        try:
+            with self._cursor() as cur:
                 cur.execute(q.sql, q.params)
-            except psycopg.errors.InvalidRegularExpression as exc:
-                raise ScopeError("invalid regex for the database") from exc
-            except psycopg.errors.QueryCanceled as exc:
-                raise ScopeError("query took too long; narrow the scope or pattern") from exc
-            return list(cur.fetchall())
+                return list(cur.fetchall())
+        except psycopg.errors.InvalidRegularExpression as exc:
+            raise ScopeError("invalid regex for the database") from exc
+        except psycopg.errors.QueryCanceled as exc:
+            raise ScopeError("query took too long; narrow the scope or pattern") from exc
 
     def list_files(
         self,

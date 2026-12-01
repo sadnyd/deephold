@@ -49,7 +49,7 @@ jobs:
         run: uv sync --frozen --all-groups
 
       - name: Run exit tests
-        run: uv run pytest tests/exit -m exit -rs --junitxml=exit-results.xml
+        run: uv run pytest tests/exit -m exit -rsP --junitxml=exit-results.xml
 
       - name: Fail on skipped tests
         if: always()
