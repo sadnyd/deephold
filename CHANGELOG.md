@@ -2,6 +2,17 @@
 
 One section per phase. Newest first.
 
+## Phase 2 — 2026-12-01 (MCP server and agent auth)
+
+**Added**
+- MCP server at `/mcp` (official MCP SDK 2.x, stateless streamable HTTP) with WorkOS AuthKit OAuth: CIMD/DCR client registration, RS256 JWT verification (issuer, audience, expiry), protected-resource and authorization-server discovery.
+- `ping` tool (caller identity, scopes, server status); server-side scopes `read` / `write` / `metadata:write`.
+- Explicit user allowlist, fail closed (D-021).
+- Connection guides for Claude Code, Codex, Cursor and VS Code/Copilot; Phase 2 exit test.
+
+**Fixed (security review)**
+- Any AuthKit user could get `read` (now allowlist); AS-metadata proxy hardened.
+
 ## Phase 1 — 2026-12-01 (connectivity verification)
 
 **Added**
