@@ -6,21 +6,20 @@ Short, current state only. History lives in git, `CHANGELOG.md` and `docs/phases
 
 - **Current phase:** 4 — parse and read exact text (Phases 0–3 done, D-016, D-019, D-025, D-034)
 - **Status:** Phase 3 merged and live on dev (`07ec953`); exit tests (Phases 0–3) green on `main`. Phase 3 review fixes on branch `phase-4` (not yet merged/deployed); Phase 4 build not started
-- **Blocked on:** [USER] `LLAMA_CLOUD_API_KEY` missing on Render `deephold-worker-dev` — Phase 1 exit test fails on `main` (runs 46683726091, 46685549947); approval of `docs/phases/phase-4-design.md`
+- **Blocked on:** nothing
 - **Side track (D-035, user request):** hosted web app on Vercel (`web/`) with sign-in and a stored-files list; API `GET /v1/files` + CORS for `WEB_APP_URL`. Built and unit-tested on branch `web-ui`; [USER] setup in `docs/runbooks/web-app-setup.md` (Vercel project, `WEB_APP_URL` on Render, B2 CORS); T3 auth review done (no high/medium, lows fixed); then a live sign-in check
-- **Next:** key on Render → merge `phase-4-parse` → check parsing of the 19 samples on dev → LlamaParse fallback → reprocess endpoint → `test_phase_4.py`
+- **Next:** merge `phase-4-llamaparse` → check OCR text on the 2 scans (tier) → `test_phase_4.py` → gate
 
 ## Phase 4 checklist (`‖` = parallel; `docs/runbooks/phase-4-setup.md`)
 
-- [ ] [USER] LlamaParse account (free, no card) + `LLAMA_CLOUD_API_KEY` on `deephold-worker-dev` and GitHub `dev` (runbook §1) — GitHub `dev` secret present; **Render worker env var missing** (worker health: `not configured`)
+- [x] [USER] LlamaParse account (free, no card) + `LLAMA_CLOUD_API_KEY` on `deephold-worker-dev` and GitHub `dev` — worker health `key accepted` (exit run 46688725071)
 - [x] [USER] Sample files uploaded 2026-12-01 (19 outside `/_exit/`): 10-slide deck, 56-page report PDF, 3 text PDFs, scanned invoice + phone-photo PDF, 2 DOCX, Hindi PDF + DOCX, 2 XLSX, CSV, TXT, MD
 - [x] T2 Spike: Xberg on the worker (2026-12-01, local, `xberg==1.5.4`): no dependencies, 75 MB Linux wheel / 134 MB installed. OCR off, pages + document structure on: 10-slide PPTX, DOCX with headings/list/table, 2-sheet XLSX, 60-page PDF with tables each < 0.1 s, peak RSS 49–58 MB (fits 512 MB). Units: slides (with `speaker_notes`), sheets (`sheet_name`), pages; blocks: heading (with level), paragraph, list/list_item, table, each with its page. A scanned (image-only) page comes back `is_blank` with no text → that page goes to LlamaParse. API is async (`await xberg.extract(...)`). Re-check memory on Render with real samples
 - [x] T3 Locator + `units` / `blocks` schema and migration; parsed JSON layout in B2 — approved D-036 (`docs/phases/phase-4-design.md`); `shared/locator.py`, migration `0003` (also queues `parse` for files already at `metadata_extracted`)
-- [~] T2 Stage 2 on the worker (`workers/stage2.py`): built and unit-tested locally on all 19 samples; not yet run on Render. Encrypted files and unparsed types (images, HTML, DOC/PPT) stay at `metadata_extracted`; files Xberg rejects fail at once. PowerPoint sections read from `presentation.xml` (Xberg does not report them)
-- [ ] T2 LlamaParse fallback: scanned pages, Xberg errors/timeouts, unstructured layouts; credit counting ‖
-  - Until then scans are `parsed` with blank units (`meta.is_blank`), and Xberg timeouts/errors fail the file; when the fallback lands, re-queue those versions (reprocess from `parse`)
-- [~] T2 `get_file` outline + MCP `read` (`shared/parsed.py`): built, SQL not yet run against Neon. Phase 3 exit test now accepts `parsed` (or a `parse` failure for its stub files) as "stage 1 done"
-- [ ] T2 Reprocess endpoint (re-run from a stage; parser version recorded)
+- [x] T2 Stage 2 on the worker (`workers/stage2.py`): built and unit-tested locally on all 19 samples; not yet run on Render. Encrypted files and unparsed types (images, HTML, DOC/PPT) stay at `metadata_extracted`; files Xberg rejects fail at once. PowerPoint sections read from `presentation.xml` (Xberg does not report them)
+- [~] T2 LlamaParse fallback (`workers/llamaparse.py`, D-038): blank PDF pages and unreadable PDFs (≤ 100 pages), credits reserved in `llamaparse_usage` (stop at 80 %); unit-tested with a mock transport; **live tier quality not yet checked** — migration 0004 re-queues the 2 scans on deploy. "Unstructured layouts" deferred to Phase 5 (D-036)
+- [x] T2 `get_file` outline + MCP `read` (`shared/parsed.py`): verified on dev via MCP (deck outline, slide 7 + notes, section expand, cursor paging). Phase 3 exit test now accepts `parsed` (or a `parse` failure for its stub files) as "stage 1 done"
+- [~] T2 Reprocess endpoint: `POST /internal/reprocess` (`shared/reprocess.py`), internal token; parser recorded per unit
 - [ ] T2 `tests/exit/test_phase_4.py`: outline of a deck, read slide 7, expand to section, exact text with locator
 - [ ] T3 Fresh-agent verification + review; Phase 4 report; gate decisions (Xberg quality, LlamaParse share, parsing in its own service?)
 

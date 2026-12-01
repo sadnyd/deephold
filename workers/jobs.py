@@ -28,9 +28,11 @@ from typing import Any
 from shared.config import Settings
 from shared.db import transaction
 from shared.health import scrub
+from shared.reprocess import PARSE_STAGE, STAGE_FROM
 from shared.uploads import METADATA_STAGE
 from workers.stage1 import UnreadableFile, extract
 from workers.stage2 import (
+    OcrHook,
     ParsedDocument,
     ParseLimitError,
     UnsupportedForParse,
@@ -40,15 +42,12 @@ from workers.stage2 import (
 
 log = logging.getLogger("workers.jobs")
 
-LEASE_S = 600
+LEASE_S = 900  # > the slowest parse job (Xberg 130 s + LlamaParse ~330 s + B2)
 LEASE_EXHAUSTED = "the worker stopped while processing this file on every attempt"
 BACKOFF_S = 30
 MAX_JOBS_PER_RUN = 50
 MAX_RUN_S = 600
 ERROR_CHARS = 500
-PARSE_STAGE = "parse"
-# The status a version must be at for a stage to apply its result (or its failure).
-STAGE_FROM = {METADATA_STAGE: "uploaded", PARSE_STAGE: "metadata_extracted"}
 
 
 class PermanentError(Exception):
@@ -76,6 +75,7 @@ class VersionToProcess:
     status: str
     kind: str | None = None
     encrypted: bool = False
+    page_count: int | None = None
 
 
 class JobQueue:
@@ -140,7 +140,9 @@ class JobQueue:
                 """
                 SELECT v.doc_id, v.version, d.name, v.sha256, v.size_bytes, v.blob_key, v.status,
                        v.file_meta ->> 'kind' AS kind,
-                       coalesce((v.file_meta ->> 'encrypted')::boolean, false) AS encrypted
+                       coalesce((v.file_meta ->> 'encrypted')::boolean, false) AS encrypted,
+                       CASE WHEN v.file_meta ->> 'page_count' ~ '^[0-9]{1,6}$'
+                            THEN (v.file_meta ->> 'page_count')::integer END AS page_count
                 FROM document_versions v JOIN documents d ON d.doc_id = v.doc_id
                 WHERE v.doc_id = %(doc_id)s AND v.version = %(version)s
                 """,
@@ -148,6 +150,26 @@ class JobQueue:
             )
             row = cur.fetchone()
         return VersionToProcess(**row) if row else None
+
+    def reserve_ocr(self, credits: int, pages: int, cap: int) -> bool:
+        """Count LlamaParse credits for this month before a call; False if `cap` would be
+        passed (nothing is counted then). One atomic statement, safe with parallel workers."""
+        if credits > cap:
+            return False
+        with self._tx() as cur:
+            cur.execute(
+                """
+                INSERT INTO llamaparse_usage AS u (month, credits, pages, calls)
+                VALUES (date_trunc('month', now())::date, %(credits)s, %(pages)s, 1)
+                ON CONFLICT (month) DO UPDATE
+                SET credits = u.credits + EXCLUDED.credits, pages = u.pages + EXCLUDED.pages,
+                    calls = u.calls + 1, updated_at = now()
+                WHERE u.credits + EXCLUDED.credits <= %(cap)s
+                RETURNING 1
+                """,
+                {"credits": credits, "pages": pages, "cap": cap},
+            )
+            return cur.fetchone() is not None
 
     def finish_metadata(self, job: Job, mime: str, meta: dict[str, Any]) -> None:
         from psycopg.types.json import Jsonb
@@ -169,7 +191,10 @@ class JobQueue:
                     """
                     INSERT INTO ingestion_jobs (doc_id, version, stage)
                     VALUES (%(doc_id)s, %(version)s, %(stage)s)
-                    ON CONFLICT (doc_id, version, stage) DO NOTHING
+                    ON CONFLICT (doc_id, version, stage) DO UPDATE
+                    SET status = 'queued', attempts = 0, run_after = now(), last_error = NULL,
+                        locked_by = NULL, locked_at = NULL, updated_at = now()
+                    WHERE ingestion_jobs.status IN ('done', 'failed')
                     """,
                     {"doc_id": job.doc_id, "version": job.version, "stage": PARSE_STAGE},
                 )
@@ -354,6 +379,7 @@ def run_parse_stage(
     version: VersionToProcess,
     download: Callable[[str, Path], None],
     put: Callable[[str, bytes, str], None],
+    ocr: OcrHook | None = None,
 ) -> ParsedDocument | None:
     """Download, re-check the hash, parse, store the parsed JSON. None = type not parsed."""
     if version.kind is None:
@@ -368,7 +394,14 @@ def run_parse_stage(
         local = _download_verified(version, download, tmp)
         try:
             parsed = parse_file(
-                local, version.name, version.kind, version.doc_id, version.version, version.sha256
+                local,
+                version.name,
+                version.kind,
+                version.doc_id,
+                version.version,
+                version.sha256,
+                ocr=ocr,
+                page_count=version.page_count,
             )
         except UnsupportedForParse:
             return None
@@ -399,9 +432,10 @@ class Runner:
         download: Callable[[str, Path], None],
         secrets: Callable[[], list[str]],
         put: Callable[[str, bytes, str], None] | None = None,
+        ocr: OcrHook | None = None,
     ) -> None:
         self.queue, self.download, self.secrets = queue, download, secrets
-        self.put = put
+        self.put, self.ocr = put, ocr
         self._lock = threading.Lock()
         self._thread: threading.Thread | None = None
 
@@ -437,13 +471,18 @@ class Runner:
             version = self.queue.version(job)
             if version is None:
                 raise PermanentError("version not found")
+            if version.status != STAGE_FROM[job.stage]:
+                # Reprocessed or already advanced since this job was queued: nothing to do.
+                self.queue.finish_parse(job, None)
+                log.info("stage skipped", extra={"fields": {**fields, "status": version.status}})
+                return
             if job.stage == METADATA_STAGE:
                 mime, meta = run_metadata_stage(version, self.download)
                 self.queue.finish_metadata(job, mime, meta)
             else:
                 if self.put is None:
                     raise RuntimeError("blob store cannot write")
-                parsed = run_parse_stage(version, self.download, self.put)
+                parsed = run_parse_stage(version, self.download, self.put, self.ocr)
                 self.queue.finish_parse(job, parsed)
                 fields["units"] = len(parsed.units) if parsed else 0
             log.info("stage done", extra={"fields": fields})
@@ -479,4 +518,13 @@ def make_runner(settings: Settings) -> Runner | None:
     import socket
 
     queue = JobQueue(settings.database_url.get_secret_value(), f"{socket.gethostname()}")
-    return Runner(queue, blobs.download_to, settings.secret_values, blobs.put)
+    ocr = None
+    if settings.llama_cloud_api_key is not None:
+        from workers.llamaparse import BUDGET_SHARE, LlamaParseClient, make_ocr_hook
+
+        cap = int(settings.llamaparse_monthly_credits * BUDGET_SHARE)
+        client = LlamaParseClient(
+            settings.llama_cloud_api_key.get_secret_value(), settings.llamaparse_tier
+        )
+        ocr = make_ocr_hook(client, lambda credits, pages: queue.reserve_ocr(credits, pages, cap))
+    return Runner(queue, blobs.download_to, settings.secret_values, blobs.put, ocr)

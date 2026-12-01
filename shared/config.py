@@ -64,6 +64,8 @@ class Settings(BaseSettings):
 
     # LlamaParse (LlamaCloud): parse fallback for scans and hard layouts (D-014), worker only.
     llama_cloud_api_key: SecretStr | None = None
+    llamaparse_tier: Literal["fast", "cost_effective", "agentic", "agentic_plus"] = "cost_effective"
+    llamaparse_monthly_credits: int = 10_000  # free allowance; stage 2 stops at 80 %
 
     def secret_values(self) -> list[str]:
         """Every configured secret value, so error messages can be scrubbed before returning."""
