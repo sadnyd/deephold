@@ -64,7 +64,7 @@ function subjectOf(token) {
 }
 
 async function getJSON(url, options) {
-  const response = await fetch(url, options);
+  const response = await fetchWithRetry(url, options);
   let body = null;
   try {
     body = await response.json();
@@ -72,6 +72,26 @@ async function getJSON(url, options) {
     body = null;
   }
   return { response, body };
+}
+
+// A free Render service sleeps when idle; the first request after that can fail outright or get
+// a 502/503 while it wakes (about a minute). Retry only requests that are safe to repeat.
+async function fetchWithRetry(url, options) {
+  const method = ((options && options.method) || "GET").toUpperCase();
+  const attempts = method === "GET" ? 6 : 1;
+  for (let i = 1; ; i++) {
+    try {
+      const response = await fetch(url, options);
+      if (i < attempts && (response.status === 502 || response.status === 503)) {
+        throw new Error("HTTP " + response.status);
+      }
+      return response;
+    } catch (err) {
+      if (i >= attempts) throw err;
+      message("The server is waking up… (" + i + ")");
+      await new Promise((resolve) => setTimeout(resolve, 5000 * i));
+    }
+  }
 }
 
 // --- sign-in ----------------------------------------------------------------------------------
