@@ -211,6 +211,9 @@ def test_files_are_listed_and_fuzzy_findable(run: dict[str, Any]) -> None:
     assert found.items[0].score is not None and found.items[0].score > 0.2
 
 
+STAGE1_DONE = {"metadata_extracted", "parsed"}
+
+
 @needs_all
 def test_status_reaches_metadata_extracted(run: dict[str, Any]) -> None:
     _require_uploads(run)
@@ -239,7 +242,12 @@ def test_status_reaches_metadata_extracted(run: dict[str, Any]) -> None:
     for sample in run["samples"]:
         detail = details[sample.name]
         latest = detail.versions[0]
-        if detail.file.status != "metadata_extracted":
+        # From Phase 4 a file moves on to stage 2 (`parsed`), and stub files that no parser can
+        # read fail there (`failed_stage = parse`). Either way stage 1 has done its job.
+        stage1_done = detail.file.status in STAGE1_DONE or (
+            detail.file.status == "failed" and latest.failed_stage == "parse"
+        )
+        if not stage1_done:
             problems.append((sample.name, detail.file.status, latest.error))
             continue
         if latest.mime_type != sample.mime:
@@ -260,4 +268,4 @@ def test_identical_bytes_are_deduplicated(run: dict[str, Any]) -> None:
     run["results"]["copy"] = copy
     assert copy.outcome == "duplicate" and copy.upload is None
     assert copy.duplicate_of == f"{first.doc_id}@{first.version}"
-    assert copy.status == "metadata_extracted"  # the copy shares the checked source's state
+    assert copy.status in STAGE1_DONE  # the copy shares the checked source's state

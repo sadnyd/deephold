@@ -6,7 +6,12 @@ retry with backoff, or fails it. A job whose lease is older than `LEASE` is clai
 worker killed mid-job (Render free services stop when idle) loses nothing.
 
 Stage 1 (`metadata`): download the stored bytes to a temp file, check the SHA-256 the client sent
-(D-027), extract file metadata, set the version to `metadata_extracted`.
+(D-027), extract file metadata, set the version to `metadata_extracted` and queue stage 2.
+
+Stage 2 (`parse`, D-036): download and re-check the SHA-256, parse into units and blocks, write
+the parsed JSON to B2 `parsed/`, then replace the version's rows in Neon and set it to `parsed`.
+Deduplicated copies are never processed themselves: a stage's result (or failure) is applied to
+every copy still waiting at the same status.
 """
 
 import hashlib
@@ -25,6 +30,13 @@ from shared.db import transaction
 from shared.health import scrub
 from shared.uploads import METADATA_STAGE
 from workers.stage1 import UnreadableFile, extract
+from workers.stage2 import (
+    ParsedDocument,
+    ParseLimitError,
+    UnsupportedForParse,
+    parse_file,
+    unit_kind_for,
+)
 
 log = logging.getLogger("workers.jobs")
 
@@ -34,6 +46,9 @@ BACKOFF_S = 30
 MAX_JOBS_PER_RUN = 50
 MAX_RUN_S = 600
 ERROR_CHARS = 500
+PARSE_STAGE = "parse"
+# The status a version must be at for a stage to apply its result (or its failure).
+STAGE_FROM = {METADATA_STAGE: "uploaded", PARSE_STAGE: "metadata_extracted"}
 
 
 class PermanentError(Exception):
@@ -59,6 +74,8 @@ class VersionToProcess:
     size_bytes: int
     blob_key: str
     status: str
+    kind: str | None = None
+    encrypted: bool = False
 
 
 class JobQueue:
@@ -89,8 +106,10 @@ class JobQueue:
                 SET status = 'failed', failed_stage = dead.stage, error = %(why)s,
                     status_at = now()
                 FROM dead
-                WHERE v.doc_id = dead.doc_id AND v.version = dead.version
-                  AND v.status = 'uploaded'
+                WHERE ((v.doc_id = dead.doc_id AND v.version = dead.version)
+                       OR (v.dedup_of_doc_id = dead.doc_id AND v.dedup_of_version = dead.version))
+                  AND v.status = CASE dead.stage WHEN 'metadata' THEN 'uploaded'
+                                                 WHEN 'parse' THEN 'metadata_extracted' END
                 """,
                 {"why": LEASE_EXHAUSTED, "lease": LEASE_S},
             )
@@ -119,7 +138,9 @@ class JobQueue:
         with self._tx() as cur:
             cur.execute(
                 """
-                SELECT v.doc_id, v.version, d.name, v.sha256, v.size_bytes, v.blob_key, v.status
+                SELECT v.doc_id, v.version, d.name, v.sha256, v.size_bytes, v.blob_key, v.status,
+                       v.file_meta ->> 'kind' AS kind,
+                       coalesce((v.file_meta ->> 'encrypted')::boolean, false) AS encrypted
                 FROM document_versions v JOIN documents d ON d.doc_id = v.doc_id
                 WHERE v.doc_id = %(doc_id)s AND v.version = %(version)s
                 """,
@@ -139,9 +160,104 @@ class JobQueue:
                 SET status = 'metadata_extracted', mime_detected = %(mime)s,
                     file_meta = %(meta)s, status_at = now(), failed_stage = NULL, error = NULL
                 WHERE doc_id = %(doc_id)s AND version = %(version)s AND status = 'uploaded'
+                RETURNING 1
                 """,
                 {"mime": mime, "meta": Jsonb(meta), "doc_id": job.doc_id, "version": job.version},
             )
+            if cur.fetchone() is not None:
+                cur.execute(
+                    """
+                    INSERT INTO ingestion_jobs (doc_id, version, stage)
+                    VALUES (%(doc_id)s, %(version)s, %(stage)s)
+                    ON CONFLICT (doc_id, version, stage) DO NOTHING
+                    """,
+                    {"doc_id": job.doc_id, "version": job.version, "stage": PARSE_STAGE},
+                )
+            self._close(cur, job, "done", None, self.worker_id)
+
+    def finish_parse(self, job: Job, parsed: ParsedDocument | None) -> None:
+        """Replace the version's units/blocks and set it (and waiting copies) to `parsed`.
+        `parsed=None` (a type we do not parse) only closes the job."""
+        from psycopg.types.json import Jsonb
+
+        key = {"doc_id": job.doc_id, "version": job.version}
+        with self._tx() as cur:
+            if parsed is not None:
+                cur.execute(
+                    "SELECT 1 FROM ingestion_jobs WHERE job_id = %(job_id)s AND locked_by = %(me)s"
+                    " FOR UPDATE",
+                    {"job_id": job.job_id, "me": self.worker_id},
+                )
+                if cur.fetchone() is None:
+                    return  # lease lost: another worker owns the job now
+                cur.execute(
+                    "DELETE FROM units WHERE doc_id = %(doc_id)s AND version = %(version)s", key
+                )
+                cur.executemany(
+                    """
+                    INSERT INTO units (doc_id, version, ord, unit_id, kind, title, section_label,
+                                       block_count, char_count, token_estimate, parser, ocr, meta)
+                    VALUES (%(doc_id)s, %(version)s, %(ord)s, %(unit_id)s, %(kind)s, %(title)s,
+                            %(section_label)s, %(block_count)s, %(char_count)s,
+                            %(token_estimate)s, %(parser)s, %(ocr)s, %(meta)s)
+                    """,
+                    [
+                        {
+                            **key,
+                            "ord": u.ord,
+                            "unit_id": u.unit_id,
+                            "kind": u.kind,
+                            "title": u.title,
+                            "section_label": u.section_label,
+                            "block_count": len(u.blocks),
+                            "char_count": u.char_count,
+                            "token_estimate": u.token_estimate,
+                            "parser": u.parser,
+                            "ocr": u.ocr,
+                            "meta": Jsonb(u.meta),
+                        }
+                        for u in parsed.units
+                    ],
+                )
+                rows = [
+                    {
+                        **key,
+                        "unit_ord": u.ord,
+                        "block_no": b.block_no,
+                        "seq": b.seq,
+                        "kind": b.kind,
+                        "level": b.level,
+                        "section_seq": b.section_seq,
+                        "section_label": b.section_label,
+                        "text": b.text,
+                        "cells": Jsonb(b.cells) if b.cells is not None else None,
+                        "token_estimate": b.token_estimate,
+                    }
+                    for u in parsed.units
+                    for b in u.blocks
+                ]
+                if rows:
+                    cur.executemany(
+                        """
+                        INSERT INTO blocks (doc_id, version, unit_ord, block_no, seq, kind, level,
+                                            section_seq, section_label, text, cells,
+                                            token_estimate)
+                        VALUES (%(doc_id)s, %(version)s, %(unit_ord)s, %(block_no)s, %(seq)s,
+                                %(kind)s, %(level)s, %(section_seq)s, %(section_label)s,
+                                %(text)s, %(cells)s, %(token_estimate)s)
+                        """,
+                        rows,
+                    )
+                cur.execute(
+                    """
+                    UPDATE document_versions
+                    SET status = 'parsed', status_at = now(), failed_stage = NULL, error = NULL
+                    WHERE ((doc_id = %(doc_id)s AND version = %(version)s)
+                           OR (dedup_of_doc_id = %(doc_id)s AND dedup_of_version = %(version)s))
+                      AND status = 'metadata_extracted'
+                    """,
+                    key,
+                )
             self._close(cur, job, "done", None, self.worker_id)
 
     def retry_or_fail(self, job: Job, error: str, permanent: bool) -> bool:
@@ -170,7 +286,9 @@ class JobQueue:
                 UPDATE document_versions
                 SET status = 'failed', failed_stage = %(stage)s, error = %(error)s,
                     status_at = now()
-                WHERE doc_id = %(doc_id)s AND version = %(version)s AND status = 'uploaded'
+                WHERE ((doc_id = %(doc_id)s AND version = %(version)s)
+                       OR (dedup_of_doc_id = %(doc_id)s AND dedup_of_version = %(version)s))
+                  AND status = %(from_status)s
                   AND EXISTS (SELECT 1 FROM ingestion_jobs
                               WHERE job_id = %(job_id)s AND locked_by = %(me)s)
                 """,
@@ -178,6 +296,7 @@ class JobQueue:
                     "job_id": job.job_id,
                     "me": self.worker_id,
                     "stage": job.stage,
+                    "from_status": STAGE_FROM.get(job.stage),
                     "error": error,
                     "doc_id": job.doc_id,
                     "version": job.version,
@@ -208,19 +327,63 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _download_verified(
+    version: VersionToProcess, download: Callable[[str, Path], None], tmp: str
+) -> Path:
+    """Download to a temp file and check size and SHA-256 against the catalog."""
+    local = Path(tmp) / "blob"
+    download(version.blob_key, local)
+    size = local.stat().st_size
+    if size != version.size_bytes:
+        raise PermanentError(f"stored size {size} does not match declared {version.size_bytes}")
+    if sha256_file(local) != version.sha256:
+        raise PermanentError("stored bytes do not match the SHA-256 given at upload")
+    return local
+
+
+def parsed_key(blob_key: str) -> str:
+    """`{env}/raw/{ws}/{doc}/v{n}/{file}` -> `{env}/parsed/{ws}/{doc}/v{n}/parsed.json.gz`."""
+    head, _, _ = blob_key.rpartition("/")
+    env, raw, rest = head.partition("/raw/")
+    if not raw:
+        raise PermanentError("unexpected raw object key")
+    return f"{env}/parsed/{rest}/parsed.json.gz"
+
+
+def run_parse_stage(
+    version: VersionToProcess,
+    download: Callable[[str, Path], None],
+    put: Callable[[str, bytes, str], None],
+) -> ParsedDocument | None:
+    """Download, re-check the hash, parse, store the parsed JSON. None = type not parsed."""
+    if version.kind is None:
+        raise PermanentError("file metadata is missing; reprocess from the metadata stage")
+    if version.encrypted:
+        return None  # no password: leave it at metadata_extracted (stage 1 flagged it)
+    try:
+        unit_kind_for(version.kind, version.name)  # skip unparsed types before downloading
+    except UnsupportedForParse:
+        return None
+    with tempfile.TemporaryDirectory(prefix="stage2-") as tmp:
+        local = _download_verified(version, download, tmp)
+        try:
+            parsed = parse_file(
+                local, version.name, version.kind, version.doc_id, version.version, version.sha256
+            )
+        except UnsupportedForParse:
+            return None
+        except ParseLimitError as exc:
+            raise PermanentError(str(exc)) from exc
+    put(parsed_key(version.blob_key), parsed.to_json_gz(), "application/gzip")
+    return parsed
+
+
 def run_metadata_stage(
     version: VersionToProcess, download: Callable[[str, Path], None]
 ) -> tuple[str, dict[str, Any]]:
     """Download, verify the hash, extract. Raises PermanentError for bad bytes."""
     with tempfile.TemporaryDirectory(prefix="stage1-") as tmp:
-        local = Path(tmp) / "blob"
-        download(version.blob_key, local)
-        size = local.stat().st_size
-        if size != version.size_bytes:
-            raise PermanentError(f"stored size {size} does not match declared {version.size_bytes}")
-        actual = sha256_file(local)
-        if actual != version.sha256:
-            raise PermanentError("stored bytes do not match the SHA-256 given at upload")
+        local = _download_verified(version, download, tmp)
         try:
             return extract(local, version.name)
         except UnreadableFile as exc:
@@ -235,8 +398,10 @@ class Runner:
         queue: JobQueue,
         download: Callable[[str, Path], None],
         secrets: Callable[[], list[str]],
+        put: Callable[[str, bytes, str], None] | None = None,
     ) -> None:
         self.queue, self.download, self.secrets = queue, download, secrets
+        self.put = put
         self._lock = threading.Lock()
         self._thread: threading.Thread | None = None
 
@@ -265,15 +430,22 @@ class Runner:
         return done
 
     def process(self, job: Job) -> None:
-        fields = {"doc_id": job.doc_id, "version": job.version, "stage": job.stage}
+        fields: dict[str, Any] = {"doc_id": job.doc_id, "version": job.version, "stage": job.stage}
         try:
-            if job.stage != METADATA_STAGE:
+            if job.stage not in STAGE_FROM:
                 raise PermanentError(f"unknown stage {job.stage!r}")
             version = self.queue.version(job)
             if version is None:
                 raise PermanentError("version not found")
-            mime, meta = run_metadata_stage(version, self.download)
-            self.queue.finish_metadata(job, mime, meta)
+            if job.stage == METADATA_STAGE:
+                mime, meta = run_metadata_stage(version, self.download)
+                self.queue.finish_metadata(job, mime, meta)
+            else:
+                if self.put is None:
+                    raise RuntimeError("blob store cannot write")
+                parsed = run_parse_stage(version, self.download, self.put)
+                self.queue.finish_parse(job, parsed)
+                fields["units"] = len(parsed.units) if parsed else 0
             log.info("stage done", extra={"fields": fields})
         except Exception as exc:
             permanent = isinstance(exc, PermanentError)
@@ -307,4 +479,4 @@ def make_runner(settings: Settings) -> Runner | None:
     import socket
 
     queue = JobQueue(settings.database_url.get_secret_value(), f"{socket.gethostname()}")
-    return Runner(queue, blobs.download_to, settings.secret_values)
+    return Runner(queue, blobs.download_to, settings.secret_values, blobs.put)
