@@ -31,8 +31,6 @@ def test_cloud_run_health_is_ok() -> None:
 def test_modal_ping_answers() -> None:
     modal = pytest.importorskip("modal")
 
-    ping = modal.Function.from_name(
-        "deephold-workers", "ping", environment_name=MODAL_ENVIRONMENT
-    )
+    ping = modal.Function.from_name("deephold-workers", "ping", environment_name=MODAL_ENVIRONMENT)
 
     assert ping.remote() == {"status": "ok", "service": "workers"}
