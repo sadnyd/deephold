@@ -130,7 +130,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     web = web_client(settings.web_app_url)
     if web is not None:
-        # Added last, so outermost: preflights and error responses get CORS headers too.
+        # Added last, so outermost of ours: preflights and handled errors (401/403/422) get
+        # CORS headers. An unhandled 500 does not (Starlette's ServerErrorMiddleware is outside);
+        # routes the web app calls catch their own errors and return JSON instead.
         app.add_middleware(
             CORSMiddleware,
             allow_origins=[web.origin],

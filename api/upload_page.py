@@ -82,8 +82,12 @@ def web_client(web_app_url: str | None) -> WebClient | None:
         or parts.path not in ("", "/")
         or parts.query
         or parts.fragment
+        or parts.port is not None
+        or not parts.hostname.isascii()
     ):
-        raise ValueError("WEB_APP_URL must be an https origin, e.g. https://deephold.vercel.app")
+        raise ValueError(
+            "WEB_APP_URL must be an https origin with no port, e.g. https://deephold.vercel.app"
+        )
     origin = f"https://{parts.netloc.lower()}"
     return WebClient(origin, f"{origin}/client-metadata.json", f"{origin}/")
 

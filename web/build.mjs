@@ -23,8 +23,9 @@ function httpsOrigin(name, value) {
     throw new Error(`${name} is not a URL: ${value}`);
   }
   if (url.protocol !== "https:" || (url.pathname !== "/" && url.pathname !== "") || url.search ||
-      url.hash || url.username || url.password) {
-    throw new Error(`${name} must be an https origin with no path, got ${value}`);
+      url.hash || url.username || url.password || /:\d+\/?$/.test(value.trim()) ||
+      !/^[a-z0-9.-]+$/.test(url.hostname)) {
+    throw new Error(`${name} must be an https origin with no path or port, got ${value}`);
   }
   return url.origin;
 }
@@ -65,8 +66,8 @@ const escapeAttr = (s) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").repla
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out);
 const html = readFileSync(join(src, "index.html"), "utf8")
-  .replace("__CSP__", escapeAttr(csp))
-  .replace("__API_URL__", escapeAttr(api));
+  .replace("__CSP__", () => escapeAttr(csp))
+  .replace("__API_URL__", () => escapeAttr(api));
 if (html.includes("__")) throw new Error("index.html has an unfilled placeholder");
 writeFileSync(join(out, "index.html"), html);
 copyFileSync(join(src, "app.js"), join(out, "app.js"));

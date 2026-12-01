@@ -69,7 +69,8 @@ def files_router(
             return JSONResponse({"error": str(exc)}, status_code=503)
         except Exception as exc:
             log.error("file listing failed", extra={"fields": {"error": type(exc).__name__}})
-            return JSONResponse({"error": "file catalog unavailable"}, status_code=503)
+            # 500, not 503: the web app retries 502/503 as "Render is waking up".
+            return JSONResponse({"error": "file catalog error"}, status_code=500)
 
     async def change(doc_id: str, actor: str, deleted: bool) -> FileCard | JSONResponse:
         def run() -> FileCard:

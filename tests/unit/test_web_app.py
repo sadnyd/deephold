@@ -58,6 +58,8 @@ def test_web_client_unset() -> None:
         "https://user:pw@deephold.vercel.app",
         "deephold.vercel.app",
         "javascript:alert(1)",
+        "https://deephold.vercel.app:443",
+        "https://dé.app",
     ],
 )
 def test_web_client_rejects_anything_but_an_https_origin(value: str) -> None:
@@ -136,6 +138,8 @@ class ListingCatalog(Catalog):
 
     def find_files(self, *args: Any, **_: Any) -> Page:  # type: ignore[override]
         self.calls.append(("find", args))
+        if args[0] == "boom":
+            raise RuntimeError("database down")
         return Page(items=[CARD])
 
 
@@ -247,3 +251,11 @@ def test_no_cors_when_web_app_is_not_configured(make_client: Any) -> None:
 def test_bad_web_app_url_fails_at_startup() -> None:
     with pytest.raises(ValueError):
         api.main.create_app(mcp_settings(web_app_url="http://deephold.vercel.app"))
+
+
+def test_unexpected_listing_error_is_a_500_not_a_retryable_503(make_client: Any) -> None:
+    client, _ = make_client([READ])
+    with client:
+        response = client.get("/v1/files?q=boom", headers=AUTH)
+    assert response.status_code == 500
+    assert response.json() == {"error": "file catalog error"}
