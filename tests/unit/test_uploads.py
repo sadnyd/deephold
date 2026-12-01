@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from mcp.server.auth.provider import AccessToken
 from pydantic import SecretStr
 
+import api.file_tools
 import api.main
 import api.mcp_server
 import api.uploads_api
@@ -24,7 +25,7 @@ from shared.uploads import (
     UploadService,
     validate_path,
 )
-from tests.unit.test_mcp import RESOURCE, mcp_settings
+from tests.unit.test_mcp import RESOURCE, _rpc, mcp_settings
 
 SHA = "a" * 64
 
@@ -277,3 +278,65 @@ def test_rest_validation_and_unconfigured(rest: Any) -> None:
     unconfigured = client.post("/v1/uploads", json=BODY, headers=auth)
     assert unconfigured.status_code == 503
     assert unconfigured.json() == {"error": "uploads are not configured on this server"}
+
+
+# --- MCP upload_file ---------------------------------------------------------------------------
+
+
+def _mcp_upload(
+    monkeypatch: pytest.MonkeyPatch, scopes: list[str], args: dict[str, Any], svc: UploadService
+) -> tuple[dict[str, Any], list[int]]:
+    woke: list[int] = []
+    monkeypatch.setattr(api.mcp_server.WorkOSTokenVerifier, "verify_token", _accept_with(scopes))
+    monkeypatch.setattr(api.file_tools, "make_upload_service", lambda _s: svc)
+    monkeypatch.setattr(api.file_tools, "wake_worker", lambda _s: woke.append(1))
+    with TestClient(api.main.create_app(mcp_settings(mcp_upload_max_bytes=16))) as client:
+        _rpc(
+            client,
+            "good",
+            "initialize",
+            {
+                "protocolVersion": "2025-06-18",
+                "capabilities": {},
+                "clientInfo": {"name": "t", "version": "0"},
+            },
+            1,
+        )
+        result: dict[str, Any] = _rpc(
+            client, "good", "tools/call", {"name": "upload_file", "arguments": args}, 2
+        )
+    return result, woke
+
+
+def test_upload_file_stores_and_confirms(monkeypatch: pytest.MonkeyPatch) -> None:
+    db, blobs = FakeDB(), FakeBlobs()
+    args = {"path": "/notes/a.txt", "content_base64": "aGVs\nbG8=", "mime_type": "text/plain"}
+    result, woke = _mcp_upload(monkeypatch, list(ALL_SCOPES), args, service(db, blobs))
+    assert not result.get("isError"), result
+    assert result["structuredContent"]["status"] == "uploaded"
+    assert blobs.put_calls == [("dev/raw/k", b"hello")]
+    assert db.begin_args["actor"] == "user_123"
+    for _ in range(50):  # the wake runs on a background thread
+        if woke:
+            break
+        time.sleep(0.01)
+    assert woke == [1]
+
+
+@pytest.mark.parametrize(
+    ("scopes", "args", "message"),
+    [
+        ([READ], {"path": "/a.txt", "content_base64": "aGk="}, ""),
+        (list(ALL_SCOPES), {"path": "/a.txt", "content_base64": "not base64!"}, "base64"),
+        (list(ALL_SCOPES), {"path": "/a.txt", "content_base64": "QUFB" * 10}, "byte limit"),
+        (list(ALL_SCOPES), {"path": "relative.txt", "content_base64": "aGk="}, "must start"),
+    ],
+)
+def test_upload_file_refusals(
+    monkeypatch: pytest.MonkeyPatch, scopes: list[str], args: dict[str, Any], message: str
+) -> None:
+    blobs = FakeBlobs()
+    result, woke = _mcp_upload(monkeypatch, scopes, args, service(FakeDB(), blobs))
+    assert result.get("isError")
+    assert message in result["content"][0]["text"]
+    assert blobs.put_calls == [] and woke == []

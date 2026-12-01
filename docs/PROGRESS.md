@@ -7,7 +7,7 @@ Short, current state only. History lives in git, `CHANGELOG.md` and `docs/phases
 - **Current phase:** 3 — store and find files (Phases 0–2 done, D-016, D-019, D-025)
 - **Status:** Phase 3 planned (branch `phase-3`); schema first
 - **Blocked on:** nothing
-- **Next:** MCP `upload_file` → deploy to dev + integration tests on Neon/B2 → soft delete/restore → upload page
+- **Next:** deploy to dev + integration tests on Neon/B2 → soft delete/restore → upload page
 
 ## Phase 3 checklist (`‖` = parallel)
 
@@ -21,10 +21,10 @@ Short, current state only. History lives in git, `CHANGELOG.md` and `docs/phases
 - [ ] T2 Stage 1 worker: claim job, sniff type, counts, embedded props, language, OCR/encryption flags → `metadata_extracted` ‖ — built (`workers/stage1.py`, `workers/jobs.py`, `POST /internal/jobs/wake`; deps pypdf, defusedxml, langdetect), unit-tested on generated PDF/DOCX/PPTX/XLSX/text samples; not yet run on Render/Neon/B2
 - [ ] T2 MCP tools `list_files`, `find_files` (exact/prefix/glob/regex/fuzzy), `get_file` ‖ — built (`shared/catalog.py`, `api/file_tools.py`), unit-tested with a fake catalog; SQL not yet run against Neon dev (needs migration 0002 deployed + integration test)
 - [ ] T2 Soft delete + restore
-- [ ] T2 MCP `upload_file` (write scope)
+- [ ] T2 MCP `upload_file` (write scope) — built (`api/file_tools.py`; base64, 10 MB cap checked before decoding, D-028), unit-tested; not yet run against Neon/B2
 - [ ] T1 Upload web page
 - [ ] T2 Unit + integration tests; `tests/exit/test_phase_3.py`; exit tests 3× green
-- [ ] T3 Fresh-agent verification + security review (upload auth, presigned URLs, regex input)
+- [ ] T3 Fresh-agent verification + security review (upload auth, presigned URLs, regex input; `/mcp` has no request-body size limit, so a huge `upload_file` call is read into memory before the 10 MB check)
 
 Phases 0–2: done and approved (D-016, D-019, D-025); reports in `docs/phases/`.
 

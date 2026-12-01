@@ -1,23 +1,30 @@
-"""MCP file tools (Phase 3): `list_files`, `find_files`, `get_file`.
+"""MCP file tools (Phase 3): `list_files`, `find_files`, `get_file` (read) and `upload_file`
+(write; base64 content, size-capped, D-028).
 
 Each tool needs the `read` scope, validates its input with Pydantic, applies `scope` server-side
 inside the SQL, paginates with an opaque cursor and stops early at the per-call token budget
 (design.md "Result contract"). Database errors are logged and reported without detail.
 """
 
+import base64
+import binascii
 import logging
+import threading
 from collections.abc import Callable
 from typing import Annotated, Any
 
 import anyio
+from mcp.server.auth.provider import AccessToken
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError as SdkToolError
-from pydantic import Field
+from pydantic import Field, ValidationError
 
+from api.upload_service import make_upload_service, wake_worker
 from shared.catalog import Catalog, ListSort, MatchField, MatchMode
 from shared.config import Settings
 from shared.models import DocId, Scope
 from shared.scope import ScopeError, clamp_budget
+from shared.uploads import UploadError, UploadResult, UploadService
 
 log = logging.getLogger("mcp.tools")
 
@@ -138,3 +145,66 @@ def register_file_tools(
         if detail is None:
             raise ToolError(f"no file with doc_id {doc_id}")
         return detail.model_dump(mode="json")
+
+
+def _decode_base64(content: str, max_bytes: int) -> bytes:
+    """Strict base64 decode with the size limit checked before decoding."""
+    text = "".join(content.split())  # tolerate line breaks
+    if len(text) > (max_bytes + 2) // 3 * 4:
+        raise ToolError(
+            f"file is larger than the {max_bytes} byte limit for upload_file; "
+            "use the REST upload API (POST /v1/uploads) for big files"
+        )
+    try:
+        return base64.b64decode(text, validate=True)
+    except binascii.Error as exc:
+        raise ToolError("content_base64 is not valid base64") from exc
+
+
+def register_upload_tool(
+    server: MCPServer[Any],
+    settings: Settings,
+    require_write: Callable[[], AccessToken],
+    service_factory: Callable[[Settings], UploadService] | None = None,
+) -> None:
+    max_bytes = settings.mcp_upload_max_bytes
+
+    @server.tool(
+        name="upload_file",
+        title="Upload file",
+        description=(
+            "Store a file in Deephold at `path` (e.g. /finance/q1.pdf). Pass the bytes as "
+            f"base64 in `content_base64` (up to {max_bytes // (1024 * 1024)} MB). Uploading to "
+            "an existing path adds a new version; identical bytes already stored are reused. "
+            "Returns doc_id, version and status; processing continues in the background (check "
+            "with get_file). Needs the `write` scope."
+        ),
+    )
+    async def upload_file(
+        path: Annotated[str, Field(min_length=2, max_length=1024)],
+        content_base64: Annotated[str, Field(description="The file's bytes, base64-encoded.")],
+        mime_type: Annotated[
+            str | None, Field(max_length=200, description="Optional, e.g. application/pdf.")
+        ] = None,
+    ) -> dict[str, Any]:
+        access = require_write()
+        body = _decode_base64(content_base64, max_bytes)
+        actor = access.subject or "unknown"
+
+        def run() -> UploadResult:
+            svc = (service_factory or make_upload_service)(settings)
+            return svc.upload_bytes(path, body, mime_type, actor)
+
+        try:
+            result = await anyio.to_thread.run_sync(run)
+        except UploadError as exc:
+            raise ToolError(exc.message) from exc
+        except ValidationError as exc:  # e.g. a malformed mime type
+            raise ToolError(f"invalid input: {exc.errors()[0]['msg']}") from exc
+        except Exception as exc:
+            log.error("upload_file failed", extra={"fields": {"error": type(exc).__name__}})
+            raise ToolError("the upload service is unavailable; try again shortly") from exc
+        if result.outcome in {"confirmed", "duplicate"}:
+            # Fire and forget: a sleeping worker can take a minute to answer.
+            threading.Thread(target=wake_worker, args=(settings,), daemon=True).start()
+        return result.model_dump(mode="json")
