@@ -4,31 +4,39 @@ Short, current state only. History lives in git, `CHANGELOG.md` and `docs/phases
 
 ## Now
 
-- **Current phase:** 2 — MCP server and agent auth (Phases 0–1 done, D-016, D-019)
-- **Status:** Phase 2 deployed; `/mcp` live, unauthenticated requests refused (401); exit tests 3/3
+- **Current phase:** 3 — store and find files (Phases 0–2 done, D-016, D-019, D-025)
+- **Status:** Phase 3 planned (branch `phase-3`); schema first
 - **Blocked on:** nothing
-- **Next:** T3 security review → Phase 2 gate review
+- **Next:** deploy to dev + integration tests on Neon/B2 → soft delete/restore → upload page
 
-## Phase 2 checklist
+## Phase 3 checklist (`‖` = parallel)
 
-- [x] MCP server at `/mcp` (MCP SDK 2.x `MCPServer`, stateless streamable HTTP) in the API (D-020)
-- [x] WorkOS AuthKit: protected-resource metadata, AS metadata proxy, RS256 JWT verification (iss, aud, exp)
-- [x] Tool `ping`: caller identity, scopes, server status
-- [x] Scopes `read` / `write` / `metadata:write`, granted server-side; access is an allowlist of user ids, fail closed (D-021)
-- [x] Connection guides: Claude Code, Codex, Cursor, VS Code/Copilot (`docs/guides/connect-agents.md`)
-- [x] Unit tests incl. full initialize → tools/list → ping over HTTP; `tests/exit/test_phase_2.py`
-- [x] [USER] WorkOS: AuthKit `artistic-peacock-83-staging.authkit.app`; CIMD + DCR on (verified in metadata); resource indicator set
-- [x] Deployed (`2aac382`); exit tests (Phases 0–2, 6 tests) green 3 runs in a row: 46594322432, 46594434469, 46594517307
-- [x] [USER] Two agent tools signed in and called `ping` (2026-12-01): Google Antigravity (registered via CIMD) + a second tool; token passed iss/aud/exp; scopes `read`
-- [ ] T3 security review → gate review in `docs/phases/phase-2.md`
+- [ ] [USER] 20+ mixed, non-confidential sample files (PDF text + scanned, DOCX, PPTX, XLSX, CSV, TXT/MD, one encrypted PDF, one non-English, two near-identical names, one exact duplicate)
+- [x] [USER] Decided: upload page via AuthKit (D-026), client hash + worker check (D-027), base64 `upload_file` (D-028)
+- [ ] [USER] WorkOS: add the upload page's redirect URI (exact value given when the page is built)
+- [ ] [USER] B2: CORS rule on the dev bucket (exact rule: `docs/runbooks/phase-3-setup.md` §1; needed only for the browser page)
+- [ ] T2 Catalog schema + Alembic migration: `documents`, `document_versions`, `ingestion_jobs`, status values, `pg_trgm` indexes, soft-delete columns — written (`migrations/versions/0002_catalog.py`); applies on next worker deploy, not yet run against Neon dev
+- [x] T2 Shared `Scope` + result contract (cursor, token budget): `shared/models.py`, `shared/scope.py`
+- [ ] T2 Upload API: presigned B2 PUT, confirm, SHA-256 dedup, new version on same path, job row + worker wake ‖ — built (`shared/uploads.py`, `shared/blobstore.py`, `api/uploads_api.py`; `POST /v1/uploads`, `POST /v1/uploads/{doc_id}/{version}/confirm`), unit-tested with fakes; not yet run against Neon/B2; worker `/internal/jobs/wake` arrives with stage 1
+- [ ] T2 Stage 1 worker: claim job, sniff type, counts, embedded props, language, OCR/encryption flags → `metadata_extracted` ‖ — built (`workers/stage1.py`, `workers/jobs.py`, `POST /internal/jobs/wake`; deps pypdf, defusedxml, langdetect), unit-tested on generated PDF/DOCX/PPTX/XLSX/text samples; not yet run on Render/Neon/B2
+- [ ] T2 MCP tools `list_files`, `find_files` (exact/prefix/glob/regex/fuzzy), `get_file` ‖ — built (`shared/catalog.py`, `api/file_tools.py`), unit-tested with a fake catalog; SQL not yet run against Neon dev (needs migration 0002 deployed + integration test)
+- [ ] T2 Soft delete + restore
+- [ ] T2 MCP `upload_file` (write scope) — built (`api/file_tools.py`; base64, 10 MB cap checked before decoding, D-028), unit-tested; not yet run against Neon/B2
+- [ ] T1 Upload web page
+- [ ] T2 Unit + integration tests; `tests/exit/test_phase_3.py`; exit tests 3× green
+- [ ] T3 Fresh-agent verification + security review (upload auth, presigned URLs, regex input; `/mcp` has no request-body size limit, so a huge `upload_file` call is read into memory before the 10 MB check)
 
-Phases 0–1: done and approved (D-016, D-019); reports in `docs/phases/`.
+Phases 0–2: done and approved (D-016, D-019, D-025); reports in `docs/phases/`.
 
 ## Parked (later phases — do not build yet)
 
 - Prod Render services (`deephold-api`, `deephold-worker`) + prod hooks/URLs: add before the first promotion (D-015).
 - Parsing: Xberg on Render + LlamaParse fallback — decided (D-014); build in Phase 4, add `xberg` dependency then.
-- Query-catalogue additions (email, HTML, VTT/SRT, images, numeric scope filters, department field) — decide at Phase 2 gate (D-005).
+- User access control: 50-user cap + admin endpoint to toggle access (D-024) — Phase 9; admin UI after that. Until then, access stays the `render.yaml` allowlist (D-021).
+- Query-catalogue: numeric scope filters (Phase 6/8) and department/owner (Phase 6) accepted (D-023); email, HTML/VTT/SRT, images not now.
+- Scheduled job sweep (D-015: GitHub Actions `schedule` → `/internal/jobs/wake`) to pick up jobs whose wake call was lost; the cadence costs Actions minutes on a private repo — decide before the Phase 3 gate.
+- Clean-up of `pending_upload` versions that are never confirmed (and their B2 objects).
+- `find_files` fuzzy mode scores every row instead of using the trigram index; fine at catalog sizes now.
 
 ## Free-tier usage
 

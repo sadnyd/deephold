@@ -1,0 +1,210 @@
+"""MCP file tools (Phase 3): `list_files`, `find_files`, `get_file` (read) and `upload_file`
+(write; base64 content, size-capped, D-028).
+
+Each tool needs the `read` scope, validates its input with Pydantic, applies `scope` server-side
+inside the SQL, paginates with an opaque cursor and stops early at the per-call token budget
+(design.md "Result contract"). Database errors are logged and reported without detail.
+"""
+
+import base64
+import binascii
+import logging
+import threading
+from collections.abc import Callable
+from typing import Annotated, Any
+
+import anyio
+from mcp.server.auth.provider import AccessToken
+from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError as SdkToolError
+from pydantic import Field, ValidationError
+
+from api.upload_service import make_upload_service, wake_worker
+from shared.catalog import Catalog, ListSort, MatchField, MatchMode
+from shared.config import Settings
+from shared.models import DocId, Scope
+from shared.scope import ScopeError, clamp_budget
+from shared.uploads import UploadError, UploadResult, UploadService
+
+log = logging.getLogger("mcp.tools")
+
+PageSize = Annotated[int, Field(ge=1, le=200, description="Items per page (1-200).")]
+Cursor = Annotated[
+    str | None,
+    Field(max_length=1000, description="`next_cursor` from the previous page."),
+]
+TokenBudget = Annotated[
+    int | None,
+    Field(
+        ge=200,
+        le=20000,
+        description="Max tokens in the result (default 4000). The page ends early when reached.",
+    ),
+]
+ScopeArg = Annotated[Scope | None, Field(description="Optional pre-filter; omit for all files.")]
+
+
+class ToolError(SdkToolError):
+    """Raised on purpose; the SDK shows its message to the agent (other errors stay generic)."""
+
+
+def make_catalog_factory(settings: Settings) -> Callable[[], Catalog]:
+    def factory() -> Catalog:
+        if settings.database_url is None:
+            raise ToolError("the file catalog is not configured on this server")
+        return Catalog(settings.database_url.get_secret_value())
+
+    return factory
+
+
+async def _run[T](fn: Callable[[], T]) -> T:
+    try:
+        return await anyio.to_thread.run_sync(fn)
+    except ToolError:
+        raise
+    except ScopeError as exc:
+        raise ToolError(str(exc)) from exc
+    except Exception as exc:
+        log.error("catalog call failed", extra={"fields": {"error": type(exc).__name__}})
+        raise ToolError("the file catalog is unavailable; try again shortly") from exc
+
+
+def register_file_tools(
+    server: MCPServer[Any],
+    settings: Settings,
+    require_read: Callable[[], object],
+    catalog_factory: Callable[[], Catalog] | None = None,
+) -> None:
+    catalog = catalog_factory or make_catalog_factory(settings)
+
+    @server.tool(
+        name="list_files",
+        title="List files",
+        description=(
+            "List files in the repository as file cards (id, path, type, version, status). "
+            "Filter with `scope`; sort by path or most recently updated. Paginated: pass "
+            "`next_cursor` back to continue."
+        ),
+    )
+    async def list_files(
+        scope: ScopeArg = None,
+        sort: Annotated[ListSort, Field(description="`path` (A-Z) or `updated` (newest).")] = (
+            "path"
+        ),
+        page_size: PageSize = 50,
+        cursor: Cursor = None,
+        token_budget: TokenBudget = None,
+    ) -> dict[str, Any]:
+        require_read()
+        page = await _run(
+            lambda: catalog().list_files(scope, sort, page_size, cursor, clamp_budget(token_budget))
+        )
+        return page.model_dump(mode="json")
+
+    @server.tool(
+        name="find_files",
+        title="Find files by name",
+        description=(
+            "Find files by name or path. `match`: exact, prefix, glob (`*` within a folder, "
+            "`**` across), regex (case-insensitive), or fuzzy (tolerates misspellings, best "
+            "match first with a `score`). Name matching ignores case and treats _ - . and "
+            "spaces alike. Combine with `scope` to narrow."
+        ),
+    )
+    async def find_files(
+        query: Annotated[str, Field(min_length=1, max_length=300)],
+        match: MatchMode = "fuzzy",
+        field: Annotated[
+            MatchField, Field(description="Match against the file `name` or the full `path`.")
+        ] = "name",
+        scope: ScopeArg = None,
+        page_size: PageSize = 20,
+        cursor: Cursor = None,
+        token_budget: TokenBudget = None,
+    ) -> dict[str, Any]:
+        require_read()
+        page = await _run(
+            lambda: catalog().find_files(
+                query, match, field, scope, page_size, cursor, clamp_budget(token_budget)
+            )
+        )
+        return page.model_dump(mode="json")
+
+    @server.tool(
+        name="get_file",
+        title="Get file",
+        description=(
+            "One file's card, its processing status and every version with size, hash, type "
+            "and extracted file metadata (pages, title, author, language, OCR/encryption flags). "
+            "Works for soft-deleted files too (`deleted: true`)."
+        ),
+    )
+    async def get_file(doc_id: DocId) -> dict[str, Any]:
+        require_read()
+        detail = await _run(lambda: catalog().get_file(doc_id))
+        if detail is None:
+            raise ToolError(f"no file with doc_id {doc_id}")
+        return detail.model_dump(mode="json")
+
+
+def _decode_base64(content: str, max_bytes: int) -> bytes:
+    """Strict base64 decode with the size limit checked before decoding."""
+    text = "".join(content.split())  # tolerate line breaks
+    if len(text) > (max_bytes + 2) // 3 * 4:
+        raise ToolError(
+            f"file is larger than the {max_bytes} byte limit for upload_file; "
+            "use the REST upload API (POST /v1/uploads) for big files"
+        )
+    try:
+        return base64.b64decode(text, validate=True)
+    except binascii.Error as exc:
+        raise ToolError("content_base64 is not valid base64") from exc
+
+
+def register_upload_tool(
+    server: MCPServer[Any],
+    settings: Settings,
+    require_write: Callable[[], AccessToken],
+    service_factory: Callable[[Settings], UploadService] | None = None,
+) -> None:
+    max_bytes = settings.mcp_upload_max_bytes
+
+    @server.tool(
+        name="upload_file",
+        title="Upload file",
+        description=(
+            "Store a file in Deephold at `path` (e.g. /finance/q1.pdf). Pass the bytes as "
+            f"base64 in `content_base64` (up to {max_bytes // (1024 * 1024)} MB). Uploading to "
+            "an existing path adds a new version; identical bytes already stored are reused. "
+            "Returns doc_id, version and status; processing continues in the background (check "
+            "with get_file). Needs the `write` scope."
+        ),
+    )
+    async def upload_file(
+        path: Annotated[str, Field(min_length=2, max_length=1024)],
+        content_base64: Annotated[str, Field(description="The file's bytes, base64-encoded.")],
+        mime_type: Annotated[
+            str | None, Field(max_length=200, description="Optional, e.g. application/pdf.")
+        ] = None,
+    ) -> dict[str, Any]:
+        access = require_write()
+        body = _decode_base64(content_base64, max_bytes)
+        actor = access.subject or "unknown"
+
+        def run() -> UploadResult:
+            svc = (service_factory or make_upload_service)(settings)
+            return svc.upload_bytes(path, body, mime_type, actor)
+
+        try:
+            result = await anyio.to_thread.run_sync(run)
+        except UploadError as exc:
+            raise ToolError(exc.message) from exc
+        except ValidationError as exc:  # e.g. a malformed mime type
+            raise ToolError(f"invalid input: {exc.errors()[0]['msg']}") from exc
+        except Exception as exc:
+            log.error("upload_file failed", extra={"fields": {"error": type(exc).__name__}})
+            raise ToolError("the upload service is unavailable; try again shortly") from exc
+        if result.outcome in {"confirmed", "duplicate"}:
+            # Fire and forget: a sleeping worker can take a minute to answer.
+            threading.Thread(target=wake_worker, args=(settings,), daemon=True).start()
+        return result.model_dump(mode="json")
