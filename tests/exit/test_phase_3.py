@@ -211,7 +211,7 @@ def test_files_are_listed_and_fuzzy_findable(run: dict[str, Any]) -> None:
     assert found.items[0].score is not None and found.items[0].score > 0.2
 
 
-STAGE1_DONE = {"metadata_extracted", "parsed"}
+STAGE1_DONE = {"metadata_extracted", "parsed", "tagged", "chunked", "indexed"}  # D-037, D-041
 
 
 @needs_all
@@ -245,7 +245,7 @@ def test_status_reaches_metadata_extracted(run: dict[str, Any]) -> None:
         # From Phase 4 a file moves on to stage 2 (`parsed`), and stub files that no parser can
         # read fail there (`failed_stage = parse`). Either way stage 1 has done its job.
         stage1_done = detail.file.status in STAGE1_DONE or (
-            detail.file.status == "failed" and latest.failed_stage == "parse"
+            detail.file.status == "failed" and latest.failed_stage in {"parse", "chunk", "index"}
         )
         if not stage1_done:
             problems.append((sample.name, detail.file.status, latest.error))

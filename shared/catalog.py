@@ -353,6 +353,24 @@ class Catalog:
         try:
             with self._cursor() as cur:
                 cur.execute(change, params)
+                if not deleted:
+                    # Re-index on restore: points may be missing if the file was deleted while
+                    # its index job was queued (Phase 5). Re-indexing is idempotent.
+                    cur.execute(
+                        """
+                        INSERT INTO ingestion_jobs (doc_id, version, stage)
+                        SELECT v.doc_id, v.version, 'index'
+                        FROM documents d JOIN document_versions v
+                          ON v.doc_id = d.doc_id AND v.version = d.latest_version
+                        WHERE d.doc_id = %(doc_id)s AND v.status IN ('chunked', 'indexed')
+                        ON CONFLICT (doc_id, version, stage) DO UPDATE
+                        SET status = 'queued', attempts = 0, run_after = now(),
+                            last_error = NULL, locked_by = NULL, locked_at = NULL,
+                            updated_at = now()
+                        WHERE ingestion_jobs.status <> 'running'
+                        """,
+                        params,
+                    )
                 cur.execute(card_sql, params)
                 row = cur.fetchone()
         except psycopg.errors.UniqueViolation as exc:  # documents_live_path_uq

@@ -38,7 +38,7 @@ def test_deep_health_fails_closed_without_configured_token() -> None:
 @pytest.mark.parametrize(
     ("module", "expected"),
     [
-        (api.main, {"b2", "neon", "qdrant", "worker_roundtrip"}),
+        (api.main, {"b2", "neon", "qdrant", "voyage", "worker_roundtrip"}),
         (workers.app, {"b2", "neon", "qdrant", "voyage", "groq", "llamaparse"}),
     ],
 )

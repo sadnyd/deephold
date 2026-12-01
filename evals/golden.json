@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "notes": "Phase 5 golden set (draft for user approval). Each answer is an exact substring of the parsed text of `file`; the eval resolves it to block locators. A question is a hit when any of the top 5 results overlaps an answer block.",
+  "questions": [
+    {"id": "q01", "question": "Which decision does the board have to make about the electric fleet, and by when?", "file": "/q3_2026_business_review.pptx", "answer": "choose between battery leasing and ownership before 15 January", "kind": "deck notes"},
+    {"id": "q02", "question": "How much revenue did we make in Q3 and how much did it grow?", "file": "/q3_2026_business_review.pptx", "answer": "Revenue: ₹412 crore (+14% YoY)", "kind": "deck"},
+    {"id": "q03", "question": "Why was the north region flat this quarter?", "file": "/q3_2026_business_review.pptx", "answer": "North is flat because of the Delhi depot move in August", "kind": "deck notes"},
+    {"id": "q04", "question": "What transformer rating does an EV charging depot need?", "file": "/ev_charging_depot_spec.pdf", "answer": "Transformer rated at least 1 MVA", "kind": "policy"},
+    {"id": "q05", "question": "How long must chargers run under load before a depot is commissioned?", "file": "/ev_charging_depot_spec.pdf", "answer": "Load test at 80% capacity for 4 hours", "kind": "policy"},
+    {"id": "q06", "question": "Do we need two-factor authentication for the VPN?", "file": "/information_security_policy.pdf", "answer": "MFA mandatory for email and VPN", "kind": "policy, synonym"},
+    {"id": "q07", "question": "How long is an approved security policy exception valid?", "file": "/information_security_policy.pdf", "answer": "expire after 90 days", "kind": "policy"},
+    {"id": "q08", "question": "Where was the dynamic routing pilot run and with how many vehicles?", "file": "/route_optimisation_study.pdf", "answer": "A 10-week pilot in Pune tested dynamic routing against fixed routes on 40 vehicles.", "kind": "report"},
+    {"id": "q09", "question": "How did kilometres per stop change with dynamic routes?", "file": "/route_optimisation_study.pdf", "answer": "Km per stop", "kind": "table"},
+    {"id": "q10", "question": "What licence does a new driver need before their first day?", "file": "/driver_onboarding_guide.docx", "answer": "Driving licence (heavy vehicle endorsement)", "kind": "how-to"},
+    {"id": "q11", "question": "Who owns the customer self-service portal project?", "file": "/project_charter_portal_v2.docx", "answer": "Owner: Priya Raman", "kind": "fact"},
+    {"id": "q12", "question": "By how much should portal v2 reduce support calls?", "file": "/project_charter_portal_v2.docx", "answer": "Cut inbound support calls by 35% within six months of launch", "kind": "fact"},
+    {"id": "q13", "question": "Which supplier takes 14 days to deliver?", "file": "/warehouse_inventory.xlsx", "answer": "Volt Batteries", "kind": "sheet"},
+    {"id": "q14", "question": "When do we count warehouse stock?", "file": "/warehouse_inventory.xlsx", "answer": "Stock counts are taken every Sunday night.", "kind": "sheet notes"},
+    {"id": "q15", "question": "NWF/2026/10/0871", "file": "/scanned_invoice_NWF-0871.pdf", "answer": "NWF/2026/10/0871", "kind": "exact ID, OCR"},
+    {"id": "q16", "question": "What is the total amount due on the Sunrise Retail invoice?", "file": "/scanned_invoice_NWF-0871.pdf", "answer": "2,19,520", "kind": "OCR table"},
+    {"id": "q17", "question": "Who is following up with the charger vendor, and by when?", "file": "/phone_photo_ops_meeting_notes.pdf", "answer": "Chase charger vendor", "kind": "OCR table"},
+    {"id": "q18", "question": "शहर में अधिकतम गति कितनी है?", "file": "/chalak_suraksha_niti_hindi.docx", "answer": "शहर में अधिकतम गति 40 किमी प्रति घंटा", "kind": "Hindi"},
+    {"id": "q19", "question": "What went wrong with GST on invoices?", "file": "/CHANGELOG.md", "answer": "Wrong GST rate on October invoices", "kind": "changelog"},
+    {"id": "q20", "question": "Why are trucks waiting at Apex Pharma?", "file": "/ops_standup_2026-11-03.txt", "answer": "Detention at Apex Pharma docks averaging 3h", "kind": "notes"}
+  ]
+}

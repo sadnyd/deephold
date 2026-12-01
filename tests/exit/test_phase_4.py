@@ -44,6 +44,8 @@ needs_all = pytest.mark.skipif(
     reason="DATABASE_URL, B2_*, WORKER_BASE_URL and INTERNAL_API_TOKEN are required",
 )
 
+# From Phase 5 files move on to `chunked` / `indexed` (D-041); parsing is done at any of these.
+PARSED_OR_LATER = {"parsed", "tagged", "chunked", "indexed"}
 PARSE_TIMEOUT_S = 420  # cold start of the free worker + Xberg + a LlamaParse job
 
 
@@ -109,12 +111,12 @@ def test_files_are_parsed_on_render(run: dict[str, Any]) -> None:
             detail = run["catalog"].get_file(doc_id)
             assert detail is not None
             statuses[key] = (detail.file.status, detail.versions[0].error)
-            if detail.file.status in {"parsed", "failed"}:
+            if detail.file.status in PARSED_OR_LATER | {"failed"}:
                 del pending[key]
         if pending:
             time.sleep(5)
     assert not pending, f"not parsed after {PARSE_TIMEOUT_S}s: {statuses}"
-    assert all(s == "parsed" for s, _ in statuses.values()), statuses
+    assert all(s in PARSED_OR_LATER for s, _ in statuses.values()), statuses
 
 
 def _require_parsed(run: dict[str, Any]) -> None:

@@ -379,6 +379,14 @@ class PostgresUploadDB:
                     " WHERE doc_id = %(doc_id)s",
                     common,
                 )
+                if row["src_status"] == "indexed":
+                    # The source's points exist already: index the copy (vectors are reused).
+                    cur.execute(
+                        "INSERT INTO ingestion_jobs (doc_id, version, stage)"
+                        " VALUES (%(doc_id)s, %(version)s, 'index')"
+                        " ON CONFLICT (doc_id, version, stage) DO NOTHING",
+                        common,
+                    )
                 return Reserved(
                     doc_id,
                     version,

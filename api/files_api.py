@@ -15,11 +15,13 @@ from mcp.server.auth.provider import AccessToken
 
 from api import file_tools
 from api.mcp_server import READ, McpConfig, WorkOSTokenVerifier
+from api.upload_service import wake_worker
 from api.uploads_api import bearer_scope, bearer_writer
 from shared.catalog import Catalog, FileNotFound, ListSort, PathInUse
 from shared.config import Settings
 from shared.models import FileCard, Page
 from shared.scope import ScopeError, clamp_budget
+from shared.vectors import sync_deleted_flag
 
 log = logging.getLogger("api.files")
 
@@ -74,7 +76,11 @@ def files_router(
 
     async def change(doc_id: str, actor: str, deleted: bool) -> FileCard | JSONResponse:
         def run() -> FileCard:
-            return make_catalog().set_deleted(doc_id, actor, deleted)
+            card = make_catalog().set_deleted(doc_id, actor, deleted)
+            sync_deleted_flag(settings, doc_id, deleted)
+            if not deleted:
+                wake_worker(settings)  # restore re-queued indexing
+            return card
 
         try:
             return await anyio.to_thread.run_sync(run)

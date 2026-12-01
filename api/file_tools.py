@@ -27,6 +27,7 @@ from shared.models import DocId, Scope
 from shared.parsed import DEFAULT_READ_TOKENS, MAX_WINDOW, Expand, ParsedReader
 from shared.scope import ScopeError, clamp_budget
 from shared.uploads import UploadError, UploadResult, UploadService
+from shared.vectors import sync_deleted_flag
 
 log = logging.getLogger("mcp.tools")
 
@@ -293,6 +294,7 @@ def register_delete_tools(
         access = require_write()
         catalog = catalog_factory or make_catalog_factory(settings)
         card = await _run(lambda: catalog().set_deleted(doc_id, access.subject or "unknown", True))
+        await anyio.to_thread.run_sync(lambda: sync_deleted_flag(settings, doc_id, True))
         return card.model_dump(mode="json")
 
     @server.tool(
@@ -307,4 +309,6 @@ def register_delete_tools(
         access = require_write()
         catalog = catalog_factory or make_catalog_factory(settings)
         card = await _run(lambda: catalog().set_deleted(doc_id, access.subject or "unknown", False))
+        await anyio.to_thread.run_sync(lambda: sync_deleted_flag(settings, doc_id, False))
+        threading.Thread(target=wake_worker, args=(settings,), daemon=True).start()
         return card.model_dump(mode="json")

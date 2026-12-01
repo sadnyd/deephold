@@ -259,7 +259,7 @@ def service_checks(settings: Settings) -> dict[str, Callable[[], str]]:
 
 # Least privilege (D-018): the API holds keys only for services it calls. Voyage joins in
 # Phase 5 (query embeddings); Groq (tagging) and LlamaParse (parsing) are worker-only.
-API_SERVICES = ("b2", "neon", "qdrant")
+API_SERVICES = ("b2", "neon", "qdrant", "voyage")  # Voyage for query embeddings (Phase 5)
 
 
 # --- runner ------------------------------------------------------------------------------------

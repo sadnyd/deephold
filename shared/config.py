@@ -59,6 +59,8 @@ class Settings(BaseSettings):
     # Voyage AI (embeddings) and Groq (tagging LLM).
     voyage_api_key: SecretStr | None = None
     voyage_model: str = "voyage-4-lite"
+    voyage_rpm: int = 3  # no-card account limits; raise when the account allows (D-040)
+    voyage_tpm: int = 10_000
     groq_api_key: SecretStr | None = None
     groq_model: str = "openai/gpt-oss-120b"
 

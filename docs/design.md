@@ -153,7 +153,7 @@ String form `d_812@3/slide:7/b:2#140-388`. Units: `page:N`, `slide:N`, `sheet:N`
 | --- | --- | --- |
 | `keyword_search` | query, level = file \| chunk, mode = bm25 \| exact \| phrase \| regex, scope, top_k, cursor | Hits with locator, snippet, BM25 score |
 | `semantic_search` | query, mode = dense \| sparse \| hybrid, level, scope, top_k, min_score, weights | Hits with locator, snippet, per-method and fused scores |
-| `read` | locator, expand = block \| section \| unit \| doc, window, max_tokens | Exact text with locator |
+| `read` | locator, expand = block \| section \| unit \| doc, window, max_tokens, cursor | Exact text, a locator per block; `next_cursor` continues a truncated read |
 | `describe_tables` | scope | Table names, columns, types, row counts, source locator |
 | `query_table` | sql (read-only), max_rows | Rows plus source locator |
 | `find_related` | locator, doc_id or entity; relation = mentions \| versions \| references \| duplicates | Linked files and chunks |
