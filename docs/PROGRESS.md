@@ -5,9 +5,26 @@ Short, current state only. History lives in git, `CHANGELOG.md` and `docs/phases
 ## Now
 
 - **Current phase:** 3 — store and find files (Phases 0–2 done, D-016, D-019, D-025)
-- **Status:** Phase 3 not started; Phase 2 approved (report: `docs/phases/phase-2.md`)
+- **Status:** Phase 3 planned (branch `phase-3`); schema first
 - **Blocked on:** nothing
-- **Next:** load Phase 3 in `plan.md`, make the task list, surface [USER] tasks (sample documents)
+- **Next:** catalog schema + migration, then the three parallel tracks
+
+## Phase 3 checklist (`‖` = parallel)
+
+- [ ] [USER] 20+ mixed, non-confidential sample files (PDF text + scanned, DOCX, PPTX, XLSX, CSV, TXT/MD, one encrypted PDF, one non-English, two near-identical names, one exact duplicate)
+- [x] [USER] Decided: upload page via AuthKit (D-026), client hash + worker check (D-027), base64 `upload_file` (D-028)
+- [ ] [USER] WorkOS: add the upload page's redirect URI (exact value given when the page is built)
+- [ ] [USER] B2: CORS rule on the dev bucket allowing PUT from the API origin (exact rule given with the upload API)
+- [ ] T2 Catalog schema + Alembic migration: `documents`, `document_versions`, `ingestion_jobs`, status values, `pg_trgm` indexes, soft-delete columns — written (`migrations/versions/0002_catalog.py`); applies on next worker deploy, not yet run against Neon dev
+- [ ] T2 Shared `Scope` + result contract (cursor, token budget) in `shared/` ‖
+- [ ] T2 Upload API: presigned B2 PUT, confirm, SHA-256 dedup, new version on same path, job row + worker wake ‖
+- [ ] T2 Stage 1 worker: claim job, sniff type, counts, embedded props, language, OCR/encryption flags → `metadata_extracted` ‖
+- [ ] T2 MCP tools `list_files`, `find_files` (exact/prefix/glob/regex/fuzzy), `get_file` ‖
+- [ ] T2 Soft delete + restore
+- [ ] T2 MCP `upload_file` (write scope)
+- [ ] T1 Upload web page
+- [ ] T2 Unit + integration tests; `tests/exit/test_phase_3.py`; exit tests 3× green
+- [ ] T3 Fresh-agent verification + security review (upload auth, presigned URLs, regex input)
 
 Phases 0–2: done and approved (D-016, D-019, D-025); reports in `docs/phases/`.
 
