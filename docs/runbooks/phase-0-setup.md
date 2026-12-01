@@ -1,95 +1,68 @@
 # Runbook — Phase 0 setup (user tasks)
 
-Everything here needs you: signing up, a card, choosing regions, and pasting keys into secret stores.
+Everything here needs you: signing up and pasting keys into secret stores.
 An agent cannot do these for you. Work top to bottom; tick each box in `docs/PROGRESS.md` as you go.
 
 **Golden rules**
-- Never paste a key into chat, a commit, an issue or a doc. Keys go only into the three secret stores below.
-- Use one geography for every service (step 1). Record it in `docs/DECISIONS.md`.
+- Never paste a key into chat, a commit, an issue or a doc. Keys go only into Render environment variables and GitHub secrets.
+- No card or prepayment on any service (D-011, D-013, D-015). If a signup asks for one, stop and tell the agent.
 - Use non-confidential sample documents until a paid, no-training tier is in place.
 
-## 1. Choose the region
+## 1. Region — decided
 
-Pick the one geography closest to you that every service offers (for example Singapore or Mumbai; check each console when creating resources). Write the exact region per service into `DECISIONS.md` (D-003).
+US East (D-012): Render **Virginia**, Neon/Qdrant AWS **us-east-1**, B2 **US East**.
 
-## 2. Create accounts and resources
+## 2. Create accounts and resources (all free, no card)
 
 | # | Service | Do this | Note down (not the secret) |
 | --- | --- | --- | --- |
-| 2.1 | GitHub | Create a **private** repo `deephold`; push this folder to it | Repo URL |
-| 2.2 | Google Cloud | Create a project; link a billing account (card required); enable **Cloud Run**, **Artifact Registry**, **Secret Manager**, **IAM Credentials** APIs | Project ID, region |
-| 2.3 | Google Cloud | Billing → Budgets & alerts → create a budget for this project (e.g. a small monthly amount) with alerts at 50%, 90%, 100% | Budget name |
-| 2.4 | Google Cloud | Artifact Registry → create a Docker repository named `deephold` in your region | Repo name |
-| 2.5 | Cloudflare | Sign up → R2 → create bucket `deephold` → create an R2 API token scoped to that bucket (read + write) | Account ID, bucket name |
-| 2.6 | Neon | Sign up → create project `deephold` in your region → create a branch `dev` | Project ID, branch names |
-| 2.7 | Qdrant Cloud | Sign up → create a **Free** cluster in your region → create an API key | Cluster URL |
-| 2.8 | Modal | Sign up → Settings → Environments: create `dev` (keep `main` for prod) → create an API token | Workspace name |
-| 2.9 | WorkOS | Sign up → create the project (staging environment is free) | Client ID |
-| 2.10 | Voyage AI | Sign up → create an API key | — |
-| 2.11 | Groq | Sign up → create an API key | — |
+| 2.1 | GitHub | Done: `sadnyd/deephold` | — |
+| 2.2 | Render | **First merge `phase-0` into `main`** (the Blueprint reads `render.yaml` from `main`; the deploy runs this triggers fail until step 3 — expected). Then sign up with GitHub → **New → Blueprint** → pick `sadnyd/deephold`, branch `main` → apply. It creates and builds `deephold-api-dev` and `deephold-worker-dev` (free, Virginia) | Both service URLs (`https://….onrender.com`) |
+| 2.3 | Render | For each service: **Settings → Deploy Hook** → copy the URL (it is a secret) | — |
+| 2.4 | Backblaze B2 | Sign up with region **US East** (chosen at signup) → create a **private** bucket `deephold-<something>` (names are global) → create an application key limited to that bucket (read + write) | Bucket name, S3 endpoint |
+| 2.5 | Neon | Sign up → create project `deephold` in **AWS US East 1 (N. Virginia)** → create a branch `dev` | Project ID, branch names |
+| 2.6 | Qdrant Cloud | Sign up → create a **Free** cluster on AWS **us-east-1** (or the nearest US East offered) → create an API key | Cluster URL |
+| 2.7 | WorkOS | Sign up → use the free staging environment | Client ID |
+| 2.8 | Voyage AI | Sign up → create an API key | — |
+| 2.9 | Groq | Sign up → create an API key | — |
 
-LlamaParse waits until Phase 4.
+LlamaParse waits until Phase 4. Prod Render services are added before the first promotion.
 
-## 3. Let GitHub Actions deploy to Google Cloud without a key file
+## 3. Put secrets and variables in place
 
-Use Workload Identity Federation (no long-lived JSON keys). In Cloud Shell (browser, no local install):
+**GitHub → repo → Settings → Environments:** create `dev`. Add two secrets:
 
-```bash
-PROJECT_ID=<your-project-id>
-REPO=<github-user>/deephold
-gcloud iam service-accounts create gh-deployer --project "$PROJECT_ID"
-SA="gh-deployer@${PROJECT_ID}.iam.gserviceaccount.com"
-for ROLE in roles/run.admin roles/artifactregistry.writer roles/iam.serviceAccountUser; do
-  gcloud projects add-iam-policy-binding "$PROJECT_ID" --member "serviceAccount:$SA" --role "$ROLE"
-done
-gcloud iam workload-identity-pools create github --location global --project "$PROJECT_ID"
-gcloud iam workload-identity-pools providers create-oidc github \
-  --location global --workload-identity-pool github --project "$PROJECT_ID" \
-  --issuer-uri "https://token.actions.githubusercontent.com" \
-  --attribute-mapping "google.subject=assertion.sub,attribute.repository=assertion.repository" \
-  --attribute-condition "assertion.repository=='${REPO}'"
-POOL=$(gcloud iam workload-identity-pools describe github --location global --project "$PROJECT_ID" --format 'value(name)')
-gcloud iam service-accounts add-iam-policy-binding "$SA" --project "$PROJECT_ID" \
-  --role roles/iam.workloadIdentityUser \
-  --member "principalSet://iam.googleapis.com/${POOL}/attribute.repository/${REPO}"
-echo "GCP_WIF_PROVIDER = ${POOL}/providers/github"
-echo "GCP_DEPLOY_SA    = ${SA}"
-```
+| Secret | Value from |
+| --- | --- |
+| `RENDER_API_DEPLOY_HOOK_URL` | Deploy hook of `deephold-api-dev` (2.3) |
+| `RENDER_WORKER_DEPLOY_HOOK_URL` | Deploy hook of `deephold-worker-dev` (2.3) |
 
-## 4. Put secrets and variables in place
-
-**GitHub → repo → Settings → Environments:** create `dev` and `prod`. In each, add:
-
-| Kind | Name | Value from |
-| --- | --- | --- |
-| Secret | `GCP_WIF_PROVIDER` | Step 3 output |
-| Secret | `GCP_DEPLOY_SA` | Step 3 output |
-| Secret | `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET` | Step 2.8 |
-
-**GitHub → Settings → Variables (repository):**
+**GitHub → Settings → Secrets and variables → Actions → Variables (repository):**
 
 | Name | Value |
 | --- | --- |
-| `GCP_PROJECT_ID` | Step 2.2 |
-| `GCP_REGION` | Step 1 |
-| `GCP_AR_REPO` | `deephold` |
-| `API_BASE_URL_DEV` | Set after the first deploy (step 5) |
+| `API_BASE_URL_DEV` | URL of `deephold-api-dev` (2.2) |
+| `WORKER_BASE_URL_DEV` | URL of `deephold-worker-dev` (2.2) |
 
-**Google Secret Manager and Modal Secrets:** store the Phase 1 keys now so they are ready (R2 token, Neon connection strings for `dev`, Qdrant URL + key, Voyage key, Groq key). Name them exactly as in `.env.example`. Phase 1 code reads them; Phase 0 code does not.
+**Phase 1 keys** (store now so they are ready; name each exactly as in `.env.example`):
+B2 key + endpoint + bucket, Neon `dev` connection string, Qdrant URL + key, Voyage key, Groq key.
+Put them in each Render service's **Environment** tab. Phase 0 code does not read them.
 
-## 5. First deploy and exit test
+## 4. First deploy and exit test
 
-1. Push to `main` (or run **deploy-api** and **deploy-workers** manually from the Actions tab).
-2. Copy the Cloud Run URL from the deploy-api log into the `API_BASE_URL_DEV` variable.
-3. Run **exit-tests** from the Actions tab. It must pass with **no skipped tests**.
-4. Tell the agent the result; it updates `PROGRESS.md` and writes the Phase 0 gate notes.
+1. With steps 2–3 done, re-run **deploy-api** and **deploy-workers** on `main` from the Actions tab
+   (later pushes to `main` run them automatically). Each calls its Render deploy hook and waits until
+   `/health` reports the commit.
+2. **exit-tests** runs after the deploys. It must pass with **no skipped tests**, three runs in a row
+   (re-run it from the Actions tab).
+3. Tell the agent the result; it updates `PROGRESS.md` and writes the Phase 0 gate notes.
 
 ## Troubleshooting
 
 | Symptom | Likely cause |
 | --- | --- |
-| `auth` step: permission denied | `attribute-condition` repo name mismatch, or WIF binding missing (step 3) |
-| Docker push denied | Artifact Registry repo name/region differs from `GCP_AR_REPO` / `GCP_REGION` |
-| Cloud Run deploy: API not enabled | Enable Cloud Run and Artifact Registry APIs (2.2) |
-| Modal: environment not found | Create `dev` environment in Modal settings (2.8) |
-| exit-tests fail on SKIPPED | `API_BASE_URL_DEV` or Modal secrets missing in the `dev` environment |
+| deploy: secret or variable missing | Hook secret not in the GitHub `dev` environment, or `*_BASE_URL_DEV` not set |
+| deploy: hook call fails (4xx) | Hook URL copied wrong or regenerated in Render; copy it again |
+| deploy: waits 20 min then fails | Render build failed; open the service's **Events / Logs** in Render |
+| First request slow or times out | Free service was asleep (15 min idle); it wakes in up to ~1 min |
+| exit-tests fail on SKIPPED | `API_BASE_URL_DEV` or `WORKER_BASE_URL_DEV` not set |

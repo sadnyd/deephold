@@ -26,9 +26,7 @@ jobs:
     environment: dev
     env:
       API_BASE_URL: ${{ vars.API_BASE_URL_DEV }}
-      MODAL_ENVIRONMENT: dev
-      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
-      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+      WORKER_BASE_URL: ${{ vars.WORKER_BASE_URL_DEV }}
     steps:
       - uses: actions/checkout@v7
 
@@ -55,5 +53,5 @@ jobs:
           tests = sum(int(s.get("tests", 0)) for s in suites)
           print(f"exit tests: {tests} run, {skipped} skipped")
           if tests == 0 or skipped:
-              sys.exit("Exit tests must run with no skips; check API_BASE_URL_DEV and Modal secrets.")
+              sys.exit("Exit tests must run with no skips; check API_BASE_URL_DEV and WORKER_BASE_URL_DEV.")
           PY

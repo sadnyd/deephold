@@ -1,8 +1,8 @@
 """Runtime configuration, loaded once from environment variables.
 
 Phase 0 only needs the environment name and build metadata. Service credentials
-(R2, Neon, Qdrant, Voyage, Groq, WorkOS) are added in Phase 1, read from Secret
-Manager / Modal Secrets via environment variables. Never hard-code secrets here.
+(B2, Neon, Qdrant, Voyage, Groq, WorkOS) are added in Phase 1, read from Render
+environment variables via environment variables. Never hard-code secrets here.
 """
 
 from functools import lru_cache

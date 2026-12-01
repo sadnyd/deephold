@@ -24,12 +24,12 @@ deephold/
 ├── CLAUDE.md                 Pointer to AGENTS.md for Claude Code
 ├── CHANGELOG.md              What each phase added
 ├── README.md
-├── Dockerfile                Cloud Run image for api/
 ├── pyproject.toml, uv.lock   Dependencies (uv), lint/type/test config
 ├── .env.example              Names of every setting; real values live in secret stores
-├── api/                      Cloud Run: Upload API, MCP server (Phase 2+)
+├── api/                      Render web service: Upload API, MCP server (Phase 2+)
+├── render.yaml               Render Blueprint: API and worker services
 ├── shared/                   Config and models shared by api/ and workers/
-├── workers/                  Modal: ingestion stages (Phase 3+)
+├── workers/                  Render worker service: ingestion stages (Phase 3+)
 ├── tests/
 │   ├── unit/                 Fast, no network
 │   └── exit/                 One live test per phase, run in CI against dev
@@ -55,8 +55,8 @@ Folders for later phases (`migrations/`, `evals/`, `tests/integration/`) are cre
 
 1. Open the GitHub repo → **Code → Codespaces → Create codespace**. Dependencies install automatically.
 2. Make changes; run `uv run ruff check . && uv run mypy && uv run pytest`.
-3. Push to `main`: CI runs, then dev deploys to Cloud Run (`api-dev`) and Modal (`dev`), then exit tests run.
-4. Promote to prod by running **deploy-api** / **deploy-workers** manually with target `prod` / `main`.
+3. Push to `main`: CI runs, then dev deploys the API (`deephold-api-dev`) and worker (`deephold-worker-dev`) to Render, then exit tests run.
+4. Promote to prod by running **deploy-api** / **deploy-workers** manually with target `prod` (prod services are added before the first promotion).
 
 ## Documentation rule
 

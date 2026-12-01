@@ -4,8 +4,8 @@
 
 ## Goal
 
-Every service account exists, secrets are stored safely, and a push to GitHub deploys the API to
-Cloud Run and the workers to Modal — with nothing running on a laptop.
+Every service account exists, secrets are stored safely, and a push to GitHub deploys the API and
+the worker to Render — with nothing running on a laptop.
 
 ## What was built
 
@@ -13,20 +13,20 @@ Cloud Run and the workers to Modal — with nothing running on a laptop.
 | --- | --- |
 | `api/main.py` | FastAPI app; `GET /health` returns status, env, version, commit. No external calls. |
 | `shared/config.py` | Typed settings from env vars (`APP_ENV`, `GIT_SHA`, `LOG_LEVEL`). |
-| `workers/app.py` | Modal app `deephold-workers`; `ping()` returns a fixed payload. |
-| `Dockerfile` | Python 3.12 slim + uv; runtime deps only; non-root; honours Cloud Run `PORT`. |
+| `workers/app.py` | Worker service (FastAPI); `GET /health` returns status, env, version, commit. |
+| `render.yaml` | Render Blueprint: free web services `deephold-api-dev` and `deephold-worker-dev` (Virginia); `uv sync` runtime deps; `GIT_SHA` from `RENDER_GIT_COMMIT`. |
 | `.github/workflows/ci.yml` | Lint, format, types, unit tests, worker import check. Reused by deploys. |
-| `.github/workflows/deploy-api.yml` | Build → push to Artifact Registry → deploy `api-dev` (push) or `api` (manual) → curl `/health`. |
-| `.github/workflows/deploy-workers.yml` | `modal deploy --env dev` (push) or `main` (manual) → call `ping`. |
+| `.github/workflows/deploy-api.yml` | After CI: call the Render deploy hook for this commit (dev on push, prod manual) → wait until `/health` reports the commit. |
+| `.github/workflows/deploy-workers.yml` | Same as deploy-api for `deephold-worker-dev`. |
 | `.github/workflows/exit-tests.yml` | Runs `tests/exit` after deploys; fails if any test is skipped. |
 | `.devcontainer/` | Codespaces environment for editing in the browser. |
 | `tests/unit/` | `/health` and config tests. |
-| `tests/exit/test_phase_0.py` | Live checks: Cloud Run `/health`, Modal `ping`. |
+| `tests/exit/test_phase_0.py` | Live checks: API `/health`, worker `/health`. |
 
 ## How it fits the architecture
 
-Only the two compute pieces exist so far: the Cloud Run service (empty except `/health`) and the
-Modal app (one function). Phase 1 connects them to R2, Neon, Qdrant, Voyage and Groq.
+Only the two compute pieces exist so far: the Render API service (empty except `/health`) and the
+Render worker service (empty except `/health`). Phase 1 connects them to B2, Neon, Qdrant, Voyage and Groq.
 
 ## How to verify
 
@@ -36,7 +36,7 @@ Modal app (one function). Phase 1 connects them to R2, Neon, Qdrant, Voyage and 
 
 ## Exit test
 
-`GET /health` returns `ok` from the public Cloud Run URL, and the deployed Modal `ping` answers.
+`GET /health` returns `ok` from the public API URL, and the worker's `/health` returns `ok` from its public URL.
 
 ## Results
 
@@ -46,8 +46,8 @@ Modal app (one function). Phase 1 connects them to R2, Neon, Qdrant, Voyage and 
 | Unit tests (4) | Agent workspace | Pass |
 | Runtime-only install + start command | Agent workspace (simulated image) | Pass |
 | Docker image build | GitHub Actions | Pending first push |
-| Cloud Run deploy + `/health` | Cloud | Pending user setup |
-| Modal deploy + `ping` | Cloud | Pending user setup |
+| API deploy (Render) + `/health` | Cloud | Pending user setup |
+| Worker deploy (Render) + `/health` | Cloud | Pending user setup |
 | Exit tests ×3, no skips | Cloud | Pending |
 
 ## Gate review (fill in when the exit test passes)

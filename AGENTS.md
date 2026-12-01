@@ -25,17 +25,17 @@ If code and docs disagree, stop and ask. Do not silently "fix" the design.
 
 ## 2. Stack and repo layout
 
-- **Cloud Run** (`api/`): FastAPI app serving the Upload API and the MCP server at `/mcp` (official MCP Python SDK, streamable HTTP).
-- **Modal** (`workers/`): ingestion stages 1–5, DuckDB `query_table`, scheduled jobs.
-- **Cloudflare R2**: `raw/` and `parsed/` objects (S3 API via `boto3`).
+- **Render** (`api/`, free web service from `render.yaml`): FastAPI app serving the Upload API and the MCP server at `/mcp` (official MCP Python SDK, streamable HTTP).
+- **Render worker service** (`workers/`, free web service): ingestion stages 1–5 incl. parsing with Xberg + LlamaParse fallback (D-014), DuckDB `query_table`; woken by the API, claims jobs from Neon (D-015). Scheduled jobs: GitHub Actions `schedule`.
+- **Backblaze B2**: `raw/` and `parsed/` objects (S3 API via `boto3`; presigned PUT, not POST).
 - **Neon Postgres**: catalog, tags, blocks, jobs; `pg_trgm` for fuzzy/regex/exact.
 - **Qdrant Cloud**: dense (Voyage) + server-side BM25 sparse vectors, payload filters.
 - **WorkOS AuthKit**: OAuth authorization server for MCP.
-- **Voyage AI** (embeddings), **Groq** (tagging LLM), **LlamaParse** (optional parse fallback).
+- **Voyage AI** (embeddings), **Groq** (tagging LLM), **LlamaParse** (parse fallback for scans and hard layouts).
 
 ```
 api/            FastAPI + MCP server, tool handlers, scope + result contract
-workers/        Modal app: stages, parsers, taggers, embedders
+workers/        Render worker service: stages, parsers, taggers, embedders
 shared/         Config, Pydantic models (Locator, Scope, Hit), clients
 tests/          unit/ (no network), exit/ (one file per phase); integration/ from Phase 1
 docs/           design, architecture, plan, query-catalogue, PROGRESS, DECISIONS,
@@ -53,8 +53,8 @@ when the API needs it; worker-only packages go in the `workers` dependency group
 
 1. **Current phase only.** Check `docs/PROGRESS.md`. Do not build features from later phases, even "small" ones. If a later-phase need appears, note it in PROGRESS under *Parked*.
 2. **Never break an earlier exit test.** All `tests/exit/` must pass before a phase is called done.
-3. **Cloud only.** No local databases, local Qdrant, or Docker services. Code runs in CI, Cloud Run, Modal, or a Codespace. Integration tests hit the **dev** resources (see §9).
-4. **No secrets in code, logs, prompts or commits.** Read them from env / Secret Manager / Modal Secrets. Never echo a key, even partially.
+3. **Cloud only.** No local databases, local Qdrant, or Docker services. Code runs in CI, Render, or a Codespace. Integration tests hit the **dev** resources (see §9).
+4. **No secrets in code, logs, prompts or commits.** Read them from environment variables (Render, GitHub secrets). Never echo a key, even partially.
 5. **Additive changes.** New tables, columns, tools and stages are fine. Renaming or reshaping existing ones needs a migration plan in `DECISIONS.md` and user approval.
 6. **Destructive actions need the user.** Dropping tables, deleting buckets/collections, force-pushing, rotating keys, changing billing: propose, then wait.
 7. **Protect free-tier quotas.** Tests use recorded fixtures for Voyage and Groq by default. Live calls only in `integration/` and `exit/`, marked and counted.
@@ -68,8 +68,8 @@ harness offers; Claude examples shown.
 | Tier | Model class | Use for | Examples in this repo |
 | --- | --- | --- | --- |
 | **T1 — Simple** | Small/fast (e.g. Claude Haiku) | Clear spec, 1–2 files, no design choices, easy to verify | Config and env wiring, boilerplate endpoints, Pydantic models from a given schema, docstrings, README/runbook edits, lint/type fixes, test fixtures, renaming, GitHub Actions YAML tweaks, updating PROGRESS.md |
-| **T2 — Standard** | Mid (e.g. Claude Sonnet) | Feature work inside one module following existing patterns | A new MCP tool modelled on an existing one, an Alembic migration, a pipeline stage, R2/Neon/Qdrant client code, unit + integration tests, the upload page, DuckDB query guardrails |
-| **T3 — Complex** | Top (e.g. Claude Opus) | Cross-service design, correctness-critical, or ambiguous | Schema and locator design, hybrid search + RRF + scope pre-filtering, auth/OAuth and permission filters, tagging reconciliation logic, write-back evidence checks, debugging failures that span Cloud Run ↔ Modal ↔ stores, eval analysis and retrieval tuning, phase gate reviews |
+| **T2 — Standard** | Mid (e.g. Claude Sonnet) | Feature work inside one module following existing patterns | A new MCP tool modelled on an existing one, an Alembic migration, a pipeline stage, B2/Neon/Qdrant client code, unit + integration tests, the upload page, DuckDB query guardrails |
+| **T3 — Complex** | Top (e.g. Claude Opus) | Cross-service design, correctness-critical, or ambiguous | Schema and locator design, hybrid search + RRF + scope pre-filtering, auth/OAuth and permission filters, tagging reconciliation logic, write-back evidence checks, debugging failures that span API ↔ workers ↔ stores, eval analysis and retrieval tuning, phase gate reviews |
 
 **Routing rules**
 
@@ -105,10 +105,10 @@ Spawn subagents to **save context and time**, not by habit. Each spawn starts co
 | Phase | Parallel tracks |
 | --- | --- |
 | 0 | Repo scaffold + CI (T1) ‖ deploy workflows (T1) → placeholder `/health` deploy (T1) |
-| 1 | One health check per service: R2 ‖ Neon ‖ Qdrant ‖ Voyage ‖ Groq (T1 each) → Modal round-trip (T2) → `/health/deep` aggregation (T1) |
+| 1 | One health check per service: B2 ‖ Neon ‖ Qdrant ‖ Voyage ‖ Groq (T1 each) → API → worker round-trip (T2) → `/health/deep` aggregation (T1) |
 | 2 | MCP server mount (T2) ‖ AuthKit token verification (T3) → `ping` tool (T1) → harness connection guides (T1) |
 | 3 | Catalog schema + migration (T2) → { upload API (T2) ‖ stage 1 worker (T2) ‖ `find_files` with pg_trgm (T2) } → upload page (T1) |
-| 4 | Docling parser (T2) ‖ LlamaParse fallback (T2) → locator + blocks storage (T3) → `read` + outline (T2) |
+| 4 | Xberg parser on Render (T2) ‖ LlamaParse fallback (T2) → locator + blocks storage (T3) → `read` + outline (T2) |
 | 5 | Chunker (T2) ‖ Qdrant collection + payload indexes (T2) → search + RRF + pre-filters (T3) ‖ golden set authoring (user + T1) |
 | 6 | Deterministic rules (T2) ‖ Groq tagger + rate limiter (T2) → reconciliation (T3) → review page (T1) |
 | 7 | Parquet export + `query_table` (T2) ‖ entity normalisation (T2) → link graph + `find_related` (T3) |
@@ -123,11 +123,10 @@ Agents **prepare** these (exact steps, what to paste where), the user **does** t
 
 | Phase | User task | Agent's part |
 | --- | --- | --- |
-| 0 | Create accounts: Cloudflare, Neon, Qdrant Cloud, Modal, Google Cloud, WorkOS, Voyage AI, Groq (LlamaParse in P4) | Checklist with links and which plan to pick |
-| 0 | Add a card to Google Cloud billing; set the budget alert | Exact amount and alert thresholds to enter |
+| 0 | Create accounts: Render, Backblaze B2, Neon, Qdrant Cloud, WorkOS, Voyage AI, Groq (LlamaParse in P4) — all without a card | Checklist with links and which plan to pick |
 | 0 | Choose regions (one geography for all) | Table of each service's available regions |
-| 0 | Create API keys/tokens; paste them into Secret Manager, Modal Secrets, GitHub Actions secrets | Names of every secret and where each goes; never ask for the value in chat |
-| 0 | Create the GitHub repo and grant CI access to Google Cloud and Modal | Workflow files and the exact permissions needed |
+| 0 | Create API keys/tokens; paste them into Render environment variables and GitHub Actions secrets | Names of every secret and where each goes; never ask for the value in chat |
+| 0 | Create the GitHub repo and grant CI access to Render (deploy hooks) | Workflow files and the exact permissions needed |
 | 2 | Configure AuthKit in the WorkOS dashboard (enable dynamic client registration, set redirect/resource URLs) | Values to enter, then a script that checks the metadata endpoints |
 | 2 | Sign in from each harness (browser OAuth) and add the MCP server to Claude Code, Codex, etc. | Per-harness connection guide; then confirm `ping` works |
 | 3, 5 | Provide real sample documents (20+ mixed files; no client-confidential data on free tiers) | List of file types and cases needed |
@@ -163,7 +162,7 @@ Agents must never create accounts, enter card details, accept terms, or type pas
 
 ## 9. Environments and data
 
-- **dev** and **prod** are separate: Neon branch `dev` vs `main`; Qdrant collection prefix `dev_` vs `prod_`; R2 prefix `dev/` vs `prod/`; Cloud Run services `api-dev` and `api`; Modal environments `dev` and `main`.
+- **dev** and **prod** are separate: Neon branch `dev` vs `main`; Qdrant collection prefix `dev_` vs `prod_`; B2 prefix `dev/` vs `prod/`; Render services `deephold-api-dev` / `deephold-worker-dev` vs `deephold-api` / `deephold-worker` (prod added later).
 - Agents work against **dev only**. Promotion to prod is a CI job the user triggers.
 - Free tiers (Groq, Gemini-style APIs) may retain or train on inputs depending on the provider. Use only non-confidential sample documents until a paid, no-training tier is in place.
 

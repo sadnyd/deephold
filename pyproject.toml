@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "LLM-agnostic data layer: upload files once, any agent harness reaches them through MCP."
 readme = "README.md"
 requires-python = ">=3.12,<3.14"
-# Runtime dependencies of the Cloud Run API image. Keep this list small.
+# Runtime dependencies of the API image (Render web service). Keep this list small.
 dependencies = [
     "fastapi>=0.115",
     "uvicorn[standard]>=0.32",
@@ -18,10 +18,8 @@ dev = [
     "ruff>=0.8",
     "mypy>=1.13",
 ]
-# Modal worker dependencies; not installed in the API image.
-workers = [
-    "modal>=0.67",
-]
+# Worker-only dependencies (Render worker service). Parsing libraries (xberg) arrive in Phase 4.
+workers = []
 
 [tool.uv]
 # This repo is a set of deployable apps, not a library: no wheel is built.
@@ -42,7 +40,7 @@ ignore = ["S101"]  # assert is fine in tests
 [tool.mypy]
 python_version = "3.12"
 strict = true
-files = ["api", "shared"]
+files = ["api", "shared", "workers"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

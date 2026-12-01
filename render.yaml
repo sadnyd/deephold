@@ -1,0 +1,35 @@
+# Render Blueprint (D-013, D-015). Free web services, no card. Dev only for now; prod services
+# (`deephold-api`, `deephold-worker`) are added before the first promotion (see PROGRESS → Parked).
+# Create once in the Render dashboard: New → Blueprint → pick this repo.
+# Auto-deploy is off: GitHub Actions (deploy-api, deploy-workers) calls each service's deploy hook
+# after CI passes, so a commit only reaches Render once lint, types and tests are green.
+services:
+  - type: web
+    name: deephold-api-dev
+    runtime: python
+    plan: free
+    region: virginia  # US East, next to Neon / Qdrant / B2 (D-012)
+    branch: main
+    autoDeployTrigger: "off"
+    buildCommand: pip install uv && uv sync --frozen --no-default-groups
+    startCommand: GIT_SHA=$RENDER_GIT_COMMIT .venv/bin/uvicorn api.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: APP_ENV
+        value: dev
+
+  # Ingestion worker (stages from Phase 3, parsing from Phase 4). Separate service so heavy files
+  # never compete with agent tool calls for the API's 0.1 CPU / 512 MB.
+  - type: web
+    name: deephold-worker-dev
+    runtime: python
+    plan: free
+    region: virginia
+    branch: main
+    autoDeployTrigger: "off"
+    buildCommand: pip install uv && uv sync --frozen --no-default-groups --group workers
+    startCommand: GIT_SHA=$RENDER_GIT_COMMIT .venv/bin/uvicorn workers.app:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: APP_ENV
+        value: dev

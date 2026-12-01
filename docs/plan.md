@@ -20,24 +20,23 @@
 
 Goal: every account exists, secrets are stored safely, a push to GitHub deploys to the cloud.
 
-- [ ] [USER] Create accounts: Cloudflare, Neon, Qdrant Cloud, Modal, Google Cloud, WorkOS, Voyage AI, Groq (LlamaParse in Phase 4).
+- [ ] [USER] Create accounts: Render, Backblaze B2, Neon, Qdrant Cloud, WorkOS, Voyage AI, Groq (LlamaParse in Phase 4). No card on any (D-011, D-013, D-015).
 - [ ] [USER] Pick one geography for all regions; record in `DECISIONS.md`.
-- [ ] [USER] Create resources: R2 bucket (`raw/`, `parsed/`), Neon project, free Qdrant cluster, Modal workspace, GCP project with Cloud Run.
-- [ ] [USER] Store keys in Secret Manager, Modal Secrets, GitHub Actions secrets. No key in the repo.
-- [ ] [USER] GCP budget alert.
-- [ ] Repo with `api/` (Cloud Run) and `workers/` (Modal); CI and deploy workflows on push to `main`.
-- [ ] Placeholder `/health` on Cloud Run and placeholder Modal function.
+- [ ] [USER] Create resources: B2 bucket (`raw/`, `parsed/`), Neon project, free Qdrant cluster, Render Blueprint (API + worker services).
+- [ ] [USER] Store keys in Render environment variables and GitHub Actions secrets. No key in the repo.
+- [ ] Repo with `api/` (Render) and `workers/` (Render worker service); CI and deploy workflows on push to `main`.
+- [ ] Placeholder `/health` on both Render services.
 
-Exit test: a commit to `main` deploys both units; `GET /health` returns `ok` from the public URL; the Modal `ping` function answers.
+Exit test: a commit to `main` deploys both units; `GET /health` returns `ok` from the public URL; the worker's `/health` returns `ok`.
 
 ### Phase 1 — Connectivity verification
 
-- [ ] `/health/deep`: one round trip per service with pass/fail and latency — R2 put/get/delete; Neon `SELECT 1` + scratch table; Qdrant scratch collection with dense + BM25, upsert, hybrid query, delete; Modal spawn that writes to R2 and Neon; Voyage embed; Groq JSON completion.
-- [ ] Same checks from inside a Modal function.
+- [ ] `/health/deep`: one round trip per service with pass/fail and latency — B2 put/get/delete; Neon `SELECT 1` + scratch table; Qdrant scratch collection with dense + BM25, upsert, hybrid query, delete; API → worker call that writes to B2 and Neon; Voyage embed; Groq JSON completion.
+- [ ] Same checks from inside the worker service.
 - [ ] Alembic migrations with empty baseline.
-- [ ] Structured logging with `request_id` flowing Cloud Run → Modal.
+- [ ] Structured logging with `request_id` flowing API → workers.
 
-Exit test: `/health/deep` green from Cloud Run and Modal, three runs in a row.
+Exit test: `/health/deep` green from the API and from the worker, three runs in a row.
 
 ### Phase 2 — MCP server and agent auth, end to end
 
@@ -54,9 +53,9 @@ Exit test: two harnesses sign in, list tools, call `ping`; unauthenticated reque
 ### Phase 3 — Store and find files
 
 - [ ] Catalog schema: `documents`, `document_versions`, `ingestion_jobs`, status values.
-- [ ] Upload API: presigned R2 URL, confirm, SHA-256 dedup, versions on same path.
+- [ ] Upload API: presigned B2 PUT URL, confirm, SHA-256 dedup, versions on same path.
 - [ ] Upload web page + MCP `upload_file`.
-- [ ] Stage 1 (Modal): type sniffing, counts, embedded properties, language, OCR/encryption flags.
+- [ ] Stage 1 (worker): type sniffing, counts, embedded properties, language, OCR/encryption flags.
 - [ ] Soft delete and restore.
 - [ ] Tools `list_files`, `find_files` (exact, prefix, glob, regex, fuzzy via `pg_trgm`), `get_file` (metadata + status).
 - [ ] Shared `scope` and result contract (cursor, token budget).
@@ -65,9 +64,9 @@ Exit test: 20 mixed files upload in < 1 s each; agent lists them, fuzzy-finds on
 
 ### Phase 4 — Parse and read exact text
 
-- [ ] Stage 2: Docling into units and blocks, OCR for scans.
-- [ ] Parsed JSON in R2; `units`/`blocks` in Neon with locators.
-- [ ] LlamaParse fallback.
+- [ ] Stage 2 on Render: Xberg (text-and-structure mode, ML models off) into units and blocks; one file at a time, size/time caps; resumable jobs (D-014).
+- [ ] Parsed JSON in B2; `units`/`blocks` in Neon with locators.
+- [ ] LlamaParse fallback for scanned pages, Xberg errors/timeouts and unstructured layouts.
 - [ ] `get_file` outline; MCP `read(locator, expand, window, max_tokens)`.
 - [ ] Reprocess endpoint.
 
@@ -100,8 +99,8 @@ Exit test: 27/30 spot-checked files have correct type and period; "finance files
 
 ### Phase 7 — Tables, entities and cross-file links
 
-- [ ] Tables to Parquet in R2 + `structured_tables`.
-- [ ] `describe_tables`, read-only `query_table` (DuckDB on Modal, row/time caps).
+- [ ] Tables to Parquet in B2 + `structured_tables`.
+- [ ] `describe_tables`, read-only `query_table` (DuckDB in the worker, row/time caps).
 - [ ] Entity normalisation; `entities`, `chunk_entities`.
 - [ ] Link graph (versions, near-duplicates, mentions, references); `find_related`.
 
@@ -126,7 +125,7 @@ Exit test: evidenced fix applies; un-evidenced edit rejected; fix survives re-ta
 - [ ] Auto re-index on parser/tagger/embedder version change.
 - [ ] Observability incl. usage against free-tier limits.
 - [ ] Evaluation in CI (50+ questions).
-- [ ] Scheduled Neon catalog export to R2.
+- [ ] Scheduled Neon catalog export to B2.
 - [ ] Optional reranker if evals justify it.
 
 Exit test: second workspace cannot see first workspace's files; every call audited; usage dashboard shows consumption vs limits.
@@ -148,7 +147,7 @@ From `query-catalogue.md`. Not yet accepted; record the decision in `DECISIONS.m
 | --- | --- |
 | After 1 | Final region for every service |
 | After 2 | Which harnesses to support first; accept query-catalogue additions |
-| After 4 | Docling alone vs routine LlamaParse |
+| After 4 | Xberg quality on our samples; LlamaParse share of pages vs its free credits; parsing in the API service or its own (D-014) |
 | After 5 | Embedding model and vector size |
 | After 6 | Taxonomy owner and review cadence |
 | After 7 | Write-back now, or straight to hardening |

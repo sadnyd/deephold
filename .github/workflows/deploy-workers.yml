@@ -1,5 +1,6 @@
-# Deploy the Modal app and call `ping`.
-# Push to main → Modal env `dev`. Manual run with target=main → Modal env `main` (prod). See D-007.
+# Deploy the worker service to Render after CI passes, then wait until /health reports this commit (D-015).
+# Push to main → dev (`deephold-worker-dev`). Manual run with target=prod → prod (`deephold-worker`, added later). See D-007.
+# Each GitHub environment holds RENDER_WORKER_DEPLOY_HOOK_URL (secret) for its worker service.
 name: deploy-workers
 
 on:
@@ -8,9 +9,9 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: Modal environment
+        description: Where to deploy
         type: choice
-        options: [dev, main]
+        options: [dev, prod]
         default: dev
 
 permissions:
@@ -27,37 +28,34 @@ jobs:
   deploy:
     needs: ci
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    # GitHub environment holding the Modal token: dev → dev, main → prod.
-    environment: ${{ (inputs.target || 'dev') == 'main' && 'prod' || 'dev' }}
+    timeout-minutes: 25
+    environment: ${{ inputs.target || 'dev' }}
     env:
-      MODAL_ENVIRONMENT: ${{ inputs.target || 'dev' }}
-      UV_NO_SYNC: "1"  # keep the workers-only environment from the install step
-      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
-      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+      WORKER_URL: ${{ (inputs.target || 'dev') == 'prod' && vars.WORKER_BASE_URL_PROD || vars.WORKER_BASE_URL_DEV }}
+      RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_WORKER_DEPLOY_HOOK_URL }}
     steps:
-      - uses: actions/checkout@v7
-
-      - uses: astral-sh/setup-uv@v7
-        with:
-          enable-cache: true
-
-      - name: Install worker dependencies
-        run: uv sync --frozen --no-default-groups --group workers
-
-      - name: Deploy Modal app
-        run: uv run modal deploy --env "$MODAL_ENVIRONMENT" workers/app.py
-
-      - name: Smoke test ping
+      - name: Check configuration
         run: |
-          uv run python - <<'PY'
-          import os
-          import modal
+          test -n "$RENDER_DEPLOY_HOOK_URL" || { echo "::error::RENDER_WORKER_DEPLOY_HOOK_URL secret missing in this environment"; exit 1; }
+          test -n "$WORKER_URL" || { echo "::error::WORKER_BASE_URL_DEV / WORKER_BASE_URL_PROD variable missing"; exit 1; }
 
-          ping = modal.Function.from_name(
-              "deephold-workers", "ping", environment_name=os.environ["MODAL_ENVIRONMENT"]
-          )
-          result = ping.remote()
-          print(result)
-          assert result == {"status": "ok", "service": "workers"}, result
-          PY
+      - name: Trigger Render deploy of this commit
+        # The hook URL already carries its key as a query string; ref pins the exact commit.
+        run: curl --fail --silent --show-error --output /dev/null -X POST "${RENDER_DEPLOY_HOOK_URL}&ref=${GITHUB_SHA}"
+
+      - name: Wait for /health to report this commit
+        # Free builds plus a cold start can take several minutes.
+        run: |
+          deadline=$((SECONDS + 1200))
+          while [ $SECONDS -lt $deadline ]; do
+            body=$(curl --silent --max-time 90 "$WORKER_URL/health" || true)
+            if echo "$body" | grep -q "\"commit\":\"${GITHUB_SHA}\""; then
+              echo "$body"
+              echo "**Worker** deployed at ${WORKER_URL} (commit ${GITHUB_SHA::7})" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "Not live yet; waiting…"
+            sleep 20
+          done
+          echo "::error::/health did not report commit ${GITHUB_SHA} within 20 minutes; check the Render deploy log"
+          exit 1

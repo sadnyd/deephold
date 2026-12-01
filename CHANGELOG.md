@@ -6,9 +6,9 @@ One section per phase. Newest first.
 
 **Added**
 - Project scaffold: single repo, `uv` lockfile, ruff, mypy (strict on `api/` and `shared/`), pytest.
-- `api/`: FastAPI app with `GET /health`; Dockerfile for Cloud Run (runtime deps only, non-root user).
-- `workers/`: Modal app `deephold-workers` with a `ping` function.
-- GitHub Actions: `ci`, `deploy-api` (Artifact Registry + Cloud Run, Workload Identity Federation), `deploy-workers` (Modal), `exit-tests`.
+- `api/`: FastAPI app with `GET /health`, deployed to Render free web services (`render.yaml`; runtime deps from `uv.lock`).
+- `workers/`: FastAPI worker service with `GET /health`, a second Render free web service (Modal dropped, D-015).
+- GitHub Actions: `ci`, `deploy-api` (Render deploy hook after CI, waits for `/health` to report the commit), `deploy-workers` (Render deploy hook, same pattern), `exit-tests`.
 - Codespaces devcontainer.
 - Docs: design, architecture, plan, query catalogue, Phase 0 runbook, progress, decisions, AGENTS.md.
 

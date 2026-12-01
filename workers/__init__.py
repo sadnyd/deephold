@@ -1,1 +1,1 @@
-"""Modal app: ingestion stages (Phase 3+) and helper jobs."""
+"""Worker service (Render): ingestion stages from Phase 3, parsing from Phase 4."""

@@ -38,5 +38,3 @@ jobs:
       - name: Unit tests
         run: uv run pytest
 
-      - name: Worker module imports
-        run: uv run python -c "import workers.app"

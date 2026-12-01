@@ -1,6 +1,6 @@
-# Build the API image, push to Artifact Registry, deploy to Cloud Run, smoke-test /health.
-# Push to main → dev (`api-dev`). Manual run with target=prod → prod (`api`). See D-007.
-# Auth: Workload Identity Federation, no key files (D-006).
+# Deploy the API to Render after CI passes, then wait until /health reports this commit (D-013).
+# Push to main → dev (`deephold-api-dev`). Manual run with target=prod → prod (`deephold-api`). See D-007.
+# Each GitHub environment holds RENDER_API_DEPLOY_HOOK_URL (secret) for its Render service.
 name: deploy-api
 
 on:
@@ -28,51 +28,34 @@ jobs:
   deploy:
     needs: ci
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     environment: ${{ inputs.target || 'dev' }}
-    permissions:
-      contents: read
-      id-token: write
     env:
-      TARGET: ${{ inputs.target || 'dev' }}
-      SERVICE: ${{ (inputs.target || 'dev') == 'prod' && 'api' || 'api-dev' }}
-      REGION: ${{ vars.GCP_REGION }}
-      PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
-      IMAGE: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/${{ vars.GCP_AR_REPO }}/api:${{ github.sha }}
+      API_BASE_URL: ${{ (inputs.target || 'dev') == 'prod' && vars.API_BASE_URL_PROD || vars.API_BASE_URL_DEV }}
+      RENDER_API_DEPLOY_HOOK_URL: ${{ secrets.RENDER_API_DEPLOY_HOOK_URL }}
     steps:
-      - uses: actions/checkout@v7
-
-      - id: auth
-        uses: google-github-actions/auth@v3
-        with:
-          workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
-          service_account: ${{ secrets.GCP_DEPLOY_SA }}
-
-      - uses: google-github-actions/setup-gcloud@v3
-
-      - name: Configure Docker for Artifact Registry
-        run: gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
-
-      - name: Build image
-        run: docker build -t "$IMAGE" .
-
-      - name: Push image
-        run: docker push "$IMAGE"
-
-      - name: Deploy to Cloud Run
+      - name: Check configuration
         run: |
-          gcloud run deploy "$SERVICE" \
-            --project "$PROJECT_ID" \
-            --region "$REGION" \
-            --image "$IMAGE" \
-            --allow-unauthenticated \
-            --min-instances 0 \
-            --set-env-vars "APP_ENV=${TARGET},GIT_SHA=${GITHUB_SHA}" \
-            --quiet
+          test -n "$RENDER_API_DEPLOY_HOOK_URL" || { echo "::error::RENDER_API_DEPLOY_HOOK_URL secret missing in this environment"; exit 1; }
+          test -n "$API_BASE_URL" || { echo "::error::API_BASE_URL_DEV / API_BASE_URL_PROD variable missing"; exit 1; }
 
-      - name: Smoke test /health
+      - name: Trigger Render deploy of this commit
+        # The hook URL already carries its key as a query string; ref pins the exact commit.
+        run: curl --fail --silent --show-error --output /dev/null -X POST "${RENDER_API_DEPLOY_HOOK_URL}&ref=${GITHUB_SHA}"
+
+      - name: Wait for /health to report this commit
+        # Free builds plus a cold start can take several minutes.
         run: |
-          URL=$(gcloud run services describe "$SERVICE" --project "$PROJECT_ID" --region "$REGION" --format 'value(status.url)')
-          echo "Service URL: $URL"
-          echo "**${SERVICE}** deployed: ${URL}" >> "$GITHUB_STEP_SUMMARY"
-          curl --fail --silent --show-error --retry 5 --retry-delay 5 --retry-all-errors "$URL/health"
+          deadline=$((SECONDS + 1200))
+          while [ $SECONDS -lt $deadline ]; do
+            body=$(curl --silent --max-time 90 "$API_BASE_URL/health" || true)
+            if echo "$body" | grep -q "\"commit\":\"${GITHUB_SHA}\""; then
+              echo "$body"
+              echo "**API** deployed at ${API_BASE_URL} (commit ${GITHUB_SHA::7})" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "Not live yet; waiting…"
+            sleep 20
+          done
+          echo "::error::/health did not report commit ${GITHUB_SHA} within 20 minutes; check the Render deploy log"
+          exit 1

@@ -1,4 +1,4 @@
-"""FastAPI entry point for the Cloud Run service.
+"""FastAPI entry point for the API (served on Render; see `render.yaml`).
 
 Phase 0: a single public `/health` endpoint that proves the deploy pipeline works.
 Later phases mount `/health/deep` (P1), `/mcp` (P2) and the upload routes (P3) here.
