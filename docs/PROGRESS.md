@@ -7,7 +7,7 @@ Short, current state only. History lives in git, `CHANGELOG.md` and `docs/phases
 - **Current phase:** 3 — store and find files (Phases 0–2 done, D-016, D-019, D-025)
 - **Status:** Phase 3 part 1 merged (PR #2, `da110ad`) and live on dev; exit tests (Phases 0–2) green ×2 on the merge
 - **Blocked on:** nothing
-- **Next:** live test of the REST presigned-PUT path → soft delete/restore → upload page → `tests/exit/test_phase_3.py`
+- **Next:** deploy soft delete + live check → upload page (also live-tests the REST presigned PUT) → `tests/exit/test_phase_3.py`
 
 ## Phase 3 checklist (`‖` = parallel)
 
@@ -23,7 +23,7 @@ Live check on dev (2026-12-01, via MCP from an allowlisted writer): `upload_file
 - [ ] T2 Upload API: presigned B2 PUT, confirm, SHA-256 dedup, new version on same path, job row + worker wake ‖ — built (`shared/uploads.py`, `shared/blobstore.py`, `api/uploads_api.py`; `POST /v1/uploads`, `POST /v1/uploads/{doc_id}/{version}/confirm`), unit-tested with fakes; not yet run against Neon/B2; worker `/internal/jobs/wake` arrives with stage 1
 - [ ] T2 Stage 1 worker: claim job, sniff type, counts, embedded props, language, OCR/encryption flags → `metadata_extracted` ‖ — built (`workers/stage1.py`, `workers/jobs.py`, `POST /internal/jobs/wake`; deps pypdf, defusedxml, langdetect), unit-tested on generated PDF/DOCX/PPTX/XLSX/text samples; not yet run on Render/Neon/B2
 - [ ] T2 MCP tools `list_files`, `find_files` (exact/prefix/glob/regex/fuzzy), `get_file` ‖ — built (`shared/catalog.py`, `api/file_tools.py`), unit-tested with a fake catalog; SQL not yet run against Neon dev (needs migration 0002 deployed + integration test)
-- [ ] T2 Soft delete + restore
+- [ ] T2 Soft delete + restore — built (D-029: REST `/v1/files` + MCP `delete_file` / `restore_file`, `list_files(include_deleted)`), unit-tested; not yet deployed
 - [ ] T2 MCP `upload_file` (write scope) — built (`api/file_tools.py`; base64, 10 MB cap checked before decoding, D-028), unit-tested; not yet run against Neon/B2
 - [ ] T1 Upload web page
 - [ ] T2 Unit + integration tests; `tests/exit/test_phase_3.py`; exit tests 3× green

@@ -1,4 +1,4 @@
-"""Catalog reads for the file tools: `list_files`, `find_files`, `get_file` (Phase 3).
+"""Catalog for the file tools: `list_files`, `find_files`, `get_file`, soft delete/restore.
 
 Query builders are pure (`build_*` return SQL + bound params) and unit-tested; `Catalog` runs them
 against Neon. Every query is limited to one workspace, hides soft-deleted files unless asked, and
@@ -42,6 +42,14 @@ _FROM = """
     FROM documents d
     JOIN document_versions v ON v.doc_id = d.doc_id AND v.version = d.latest_version
 """
+
+
+class FileNotFound(ScopeError):
+    """No such file in this workspace."""
+
+
+class PathInUse(ScopeError):
+    """Restoring would give two live files the same path."""
 
 
 @dataclass(frozen=True)
@@ -318,3 +326,42 @@ class Catalog:
                 for v in cur.fetchall()
             ]
         return FileDetail(file=row_to_card(row), versions=versions)
+
+    def set_deleted(self, doc_id: str, actor: str, deleted: bool) -> FileCard:
+        """Soft-delete or restore a file (D-029). Idempotent; bytes and versions are kept.
+
+        Raises FileNotFound for unknown ids and PathInUse when restoring onto a path that a live
+        file now holds.
+        """
+        import psycopg
+
+        params = {"doc_id": doc_id, "ws": self.workspace, "actor": actor}
+        if deleted:
+            change = (
+                "UPDATE documents SET deleted_at = now(), deleted_by = %(actor)s,"
+                " updated_at = now() WHERE doc_id = %(doc_id)s AND workspace_id = %(ws)s"
+                " AND latest_version > 0 AND deleted_at IS NULL"
+            )
+        else:
+            change = (
+                "UPDATE documents SET deleted_at = NULL, deleted_by = NULL, updated_at = now()"
+                " WHERE doc_id = %(doc_id)s AND workspace_id = %(ws)s"
+                " AND latest_version > 0 AND deleted_at IS NOT NULL"
+            )
+        where = _base_where(self.workspace, None, True, params)
+        where.append("d.doc_id = %(doc_id)s")
+        card_sql = (
+            f"SELECT {_CARD_COLUMNS}, NULL::float8 AS score {_FROM} WHERE {' AND '.join(where)}"
+        )
+        try:
+            with self._cursor() as cur:
+                cur.execute(change, params)
+                cur.execute(card_sql, params)
+                row = cur.fetchone()
+        except psycopg.errors.UniqueViolation as exc:  # documents_live_path_uq
+            raise PathInUse(
+                "another file now uses this path; delete it first, then restore this one"
+            ) from exc
+        if row is None:
+            raise FileNotFound(f"no file with doc_id {doc_id}")
+        return row_to_card(row)

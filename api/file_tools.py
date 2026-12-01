@@ -1,5 +1,5 @@
 """MCP file tools (Phase 3): `list_files`, `find_files`, `get_file` (read) and `upload_file`
-(write; base64 content, size-capped, D-028).
+(write; base64 content, size-capped, D-028); `delete_file` / `restore_file` (write, soft, D-029).
 
 Each tool needs the `read` scope, validates its input with Pydantic, applies `scope` server-side
 inside the SQL, paginates with an opaque cursor and stops early at the per-call token budget
@@ -82,6 +82,7 @@ def register_file_tools(
         title="List files",
         description=(
             "List files in the repository as file cards (id, path, type, version, status). "
+            "Soft-deleted files are hidden unless `include_deleted` is true. "
             "Filter with `scope`; sort by path or most recently updated. Paginated: pass "
             "`next_cursor` back to continue."
         ),
@@ -94,10 +95,15 @@ def register_file_tools(
         page_size: PageSize = 50,
         cursor: Cursor = None,
         token_budget: TokenBudget = None,
+        include_deleted: Annotated[
+            bool, Field(description="Also list soft-deleted files (to find one to restore).")
+        ] = False,
     ) -> dict[str, Any]:
         require_read()
         page = await _run(
-            lambda: catalog().list_files(scope, sort, page_size, cursor, clamp_budget(token_budget))
+            lambda: catalog().list_files(
+                scope, sort, page_size, cursor, clamp_budget(token_budget), include_deleted
+            )
         )
         return page.model_dump(mode="json")
 
@@ -208,3 +214,40 @@ def register_upload_tool(
             # Fire and forget: a sleeping worker can take a minute to answer.
             threading.Thread(target=wake_worker, args=(settings,), daemon=True).start()
         return result.model_dump(mode="json")
+
+
+def register_delete_tools(
+    server: MCPServer[Any],
+    settings: Settings,
+    require_write: Callable[[], AccessToken],
+    catalog_factory: Callable[[], Catalog] | None = None,
+) -> None:
+    """Soft delete and restore (D-029). Nothing is erased: versions and stored bytes stay."""
+
+    @server.tool(
+        name="delete_file",
+        title="Delete file (soft)",
+        description=(
+            "Soft-delete a file: it disappears from list_files and find_files, but every version "
+            "and its bytes are kept and `restore_file` brings it back. Needs the `write` scope."
+        ),
+    )
+    async def delete_file(doc_id: DocId) -> dict[str, Any]:
+        access = require_write()
+        catalog = catalog_factory or make_catalog_factory(settings)
+        card = await _run(lambda: catalog().set_deleted(doc_id, access.subject or "unknown", True))
+        return card.model_dump(mode="json")
+
+    @server.tool(
+        name="restore_file",
+        title="Restore file",
+        description=(
+            "Undo `delete_file`. Fails if another live file now uses the same path. "
+            "Find deleted files with list_files(include_deleted=true). Needs the `write` scope."
+        ),
+    )
+    async def restore_file(doc_id: DocId) -> dict[str, Any]:
+        access = require_write()
+        catalog = catalog_factory or make_catalog_factory(settings)
+        card = await _run(lambda: catalog().set_deleted(doc_id, access.subject or "unknown", False))
+        return card.model_dump(mode="json")

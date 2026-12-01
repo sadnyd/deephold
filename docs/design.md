@@ -126,7 +126,7 @@ Every searchable piece of text has a stable address, a **locator**. Search tools
 
 ## Agent tool surface (MCP)
 
-14 tools in three groups. Every search tool takes the same optional `scope`; no scope = whole repository.
+16 tools in three groups (`delete_file` and `restore_file` added in Phase 3, D-029). Every search tool takes the same optional `scope`; no scope = whole repository.
 
 ```json
 { "paths": ["/finance/**"], "filename": "*invoice*", "doc_ids": ["d_812"],
@@ -139,7 +139,7 @@ Every searchable piece of text has a stable address, a **locator**. Search tools
 
 | Tool | Key arguments | Returns |
 | --- | --- | --- |
-| `list_files` | scope, sort, page_size, cursor | Paginated file cards: id, path, type, tags, period, summary, status |
+| `list_files` | scope, sort, page_size, cursor, include_deleted | Paginated file cards: id, path, type, tags, period, summary, status |
 | `find_files` | query, match = exact \| prefix \| glob \| regex \| fuzzy, scope | Files ranked by name match |
 | `similar_files` | doc_id or filename, by = name \| content \| hash | Versions, near-duplicate names, similar summaries |
 | `list_tags` | prefix, with_counts | Taxonomy tags and synonyms |
@@ -156,6 +156,8 @@ Every searchable piece of text has a stable address, a **locator**. Search tools
 | `query_table` | sql (read-only), max_rows | Rows plus source locator |
 | `find_related` | locator, doc_id or entity; relation = mentions \| versions \| references \| duplicates | Linked files and chunks |
 | `upload_file` | file or URL, path, tags | doc_id and status (write scope only) |
+| `delete_file` | doc_id | Soft delete: hidden from listing and search, versions and bytes kept (write scope only) |
+| `restore_file` | doc_id | Undo a soft delete; refused if a live file now holds the path (write scope only) |
 
 **Result contract:** every hit carries locator, snippet, file metadata (path, tags, period, version, status) and scores; cursor pagination; per-call token budget.
 
