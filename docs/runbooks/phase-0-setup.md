@@ -20,7 +20,7 @@ US East (D-012): Render **Virginia**, Neon/Qdrant AWS **us-east-1**, B2 **US Eas
 | 2.2 | Render | **First merge `phase-0` into `main`** (the Blueprint reads `render.yaml` from `main`; the deploy runs this triggers fail until step 3 — expected). Then sign up with GitHub → **New → Blueprint** → pick `sadnyd/deephold`, branch `main` → apply. It creates and builds `deephold-api-dev` and `deephold-worker-dev` (free, Virginia) | Both service URLs (`https://….onrender.com`) |
 | 2.3 | Render | For each service: **Settings → Deploy Hook** → copy the URL (it is a secret) | — |
 | 2.4 | Backblaze B2 | Sign up with region **US East** (chosen at signup) → create a **private** bucket `deephold-<something>` (names are global) → create an application key limited to that bucket (read + write) | Bucket name, S3 endpoint |
-| 2.5 | Neon | Sign up → create project `deephold` in **AWS US East 1 (N. Virginia)** → create a branch `dev` | Project ID, branch names |
+| 2.5 | Neon | Sign up → create project `deephold` in **AWS US East 1 (N. Virginia)** → create a branch `dev` from the default `production` branch | Project ID, branch names |
 | 2.6 | Qdrant Cloud | Sign up → create a **Free** cluster on AWS **us-east-1** (or the nearest US East offered) → create an API key | Cluster URL |
 | 2.7 | WorkOS | Sign up → use the free staging environment | Client ID |
 | 2.8 | Voyage AI | Sign up → create an API key | — |

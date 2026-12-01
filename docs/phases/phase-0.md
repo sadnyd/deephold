@@ -1,6 +1,6 @@
 # Phase 0 — Accounts, repository and deployment pipeline
 
-**Status:** code complete · cloud setup pending (user) · gate not yet reviewed
+**Status:** deployed to Render (dev) · exit test 3/3 green · remaining accounts pending · gate not yet reviewed
 
 ## Goal
 
@@ -43,12 +43,11 @@ Render worker service (empty except `/health`). Phase 1 connects them to B2, Neo
 | Check | Where | Result |
 | --- | --- | --- |
 | ruff, format, mypy | Agent workspace | Pass |
-| Unit tests (4) | Agent workspace | Pass |
-| Runtime-only install + start command | Agent workspace (simulated image) | Pass |
-| Docker image build | GitHub Actions | Pending first push |
-| API deploy (Render) + `/health` | Cloud | Pending user setup |
-| Worker deploy (Render) + `/health` | Cloud | Pending user setup |
-| Exit tests ×3, no skips | Cloud | Pending |
+| Unit tests (5) | GitHub Actions CI | Pass |
+| Runtime-only install + start command | Render build | Pass |
+| API deploy (Render) + `/health` | Cloud | Pass — deploy-api run 46570937463 (attempt 2) |
+| Worker deploy (Render) + `/health` | Cloud | Pass — deploy-workers run 46570937499 |
+| Exit tests ×3, no skips | Cloud | Pass — 2 run, 0 skipped, three runs in a row |
 
 ## Gate review (fill in when the exit test passes)
 
