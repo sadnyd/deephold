@@ -281,6 +281,7 @@ def test_ping_over_mcp_with_valid_token(monkeypatch: pytest.MonkeyPatch) -> None
             "read",
             "semantic_search",
             "keyword_search",
+            "download_file",
         }
         result = _rpc(client, "good", "tools/call", {"name": "ping", "arguments": {}}, 3)
 

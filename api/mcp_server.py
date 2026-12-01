@@ -25,7 +25,12 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.applications import Starlette
 
-from api.file_tools import register_delete_tools, register_file_tools, register_upload_tool
+from api.file_tools import (
+    register_delete_tools,
+    register_download_tool,
+    register_file_tools,
+    register_upload_tool,
+)
 from api.search_tools import register_search_tools
 from shared import __version__
 from shared.config import Settings
@@ -158,7 +163,8 @@ def build_mcp(
             "`locator`: pass it to `read` for the exact text, and quote with the locator. Use "
             "`list_files` to browse, `find_files` to look a file up by name (exact, prefix, "
             "glob, regex or fuzzy) and `get_file` for metadata, status and the outline of a "
-            "file. A file is searchable once its status is `indexed`. Writers add files with "
+            "file. A file is searchable once its status is `indexed`. `download_file` gives a "
+            "short-lived link to a file's original bytes. Writers add files with "
             "`upload_file` and soft-delete or restore them with `delete_file` / `restore_file`."
         ),
         version=__version__,
@@ -202,6 +208,7 @@ def build_mcp(
     register_upload_tool(server, settings, lambda: require_scope(WRITE))
     register_delete_tools(server, settings, lambda: require_scope(WRITE))
     register_search_tools(server, settings, lambda: require_scope(READ))
+    register_download_tool(server, settings, lambda: require_scope(READ))
 
     app = server.streamable_http_app(
         streamable_http_path="/mcp",

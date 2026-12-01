@@ -19,6 +19,7 @@ from api.upload_service import wake_worker
 from api.uploads_api import bearer_scope, bearer_writer
 from shared.catalog import Catalog, FileNotFound, ListSort, PathInUse
 from shared.config import Settings
+from shared.downloads import DownloadError, DownloadLink
 from shared.models import FileCard, Page
 from shared.scope import ScopeError, clamp_budget
 from shared.vectors import sync_deleted_flag
@@ -93,6 +94,25 @@ def files_router(
         except Exception as exc:
             log.error("file change failed", extra={"fields": {"error": type(exc).__name__}})
             return JSONResponse({"error": "file catalog unavailable"}, status_code=503)
+
+    download_link = file_tools.make_download(settings)
+
+    @router.get("/{doc_id}/download", response_model=DownloadLink)
+    async def download(
+        doc_id: DocIdPath,
+        _: Annotated[AccessToken, reader],
+        version: Annotated[int | None, Query(ge=1, le=2**31 - 1)] = None,
+    ) -> DownloadLink | JSONResponse:
+        """A link to the original bytes, valid for a few minutes (D-042)."""
+        try:
+            return await anyio.to_thread.run_sync(lambda: download_link(doc_id, version))
+        except DownloadError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=exc.status)
+        except file_tools.ToolError as exc:  # not configured
+            return JSONResponse({"error": str(exc)}, status_code=503)
+        except Exception as exc:
+            log.error("download link failed", extra={"fields": {"error": type(exc).__name__}})
+            return JSONResponse({"error": "file storage unavailable"}, status_code=503)
 
     @router.delete("/{doc_id}", response_model=FileCard)
     async def delete_file(
