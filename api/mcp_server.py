@@ -132,13 +132,20 @@ def require_scope(scope: str) -> AccessToken:
     return token
 
 
-def build_mcp(settings: Settings, config: McpConfig) -> tuple[MCPServer[Any], Starlette]:
-    verifier = WorkOSTokenVerifier(
+def make_verifier(settings: Settings, config: McpConfig) -> WorkOSTokenVerifier:
+    """One verifier for `/mcp` and the REST upload API (same tokens, allowlist and scopes)."""
+    return WorkOSTokenVerifier(
         config.issuer,
         config.resource_url,
         parse_subjects(settings.mcp_reader_subjects),
         parse_subjects(settings.mcp_writer_subjects),
     )
+
+
+def build_mcp(
+    settings: Settings, config: McpConfig, verifier: WorkOSTokenVerifier | None = None
+) -> tuple[MCPServer[Any], Starlette]:
+    verifier = verifier or make_verifier(settings, config)
     server: MCPServer[Any] = MCPServer(
         name="deephold",
         title="Deephold data layer",

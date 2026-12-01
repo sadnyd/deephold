@@ -40,6 +40,11 @@ class Settings(BaseSettings):
     b2_key_id: str | None = None
     b2_application_key: SecretStr | None = None
 
+    # Uploads (Phase 3): largest file accepted through the upload API, and through MCP
+    # `upload_file` (base64, D-028).
+    upload_max_bytes: int = 100 * 1024 * 1024
+    mcp_upload_max_bytes: int = 10 * 1024 * 1024
+
     # Neon Postgres (dev branch connection string, pooled).
     database_url: SecretStr | None = None
 

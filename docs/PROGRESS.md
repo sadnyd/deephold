@@ -7,17 +7,17 @@ Short, current state only. History lives in git, `CHANGELOG.md` and `docs/phases
 - **Current phase:** 3 — store and find files (Phases 0–2 done, D-016, D-019, D-025)
 - **Status:** Phase 3 planned (branch `phase-3`); schema first
 - **Blocked on:** nothing
-- **Next:** upload API (presigned PUT, confirm, dedup) → stage 1 worker; then integration tests on Neon dev
+- **Next:** stage 1 worker (claim jobs, `/internal/jobs/wake`, re-hash) → MCP `upload_file`; then integration tests on Neon dev + B2
 
 ## Phase 3 checklist (`‖` = parallel)
 
 - [ ] [USER] 20+ mixed, non-confidential sample files (PDF text + scanned, DOCX, PPTX, XLSX, CSV, TXT/MD, one encrypted PDF, one non-English, two near-identical names, one exact duplicate)
 - [x] [USER] Decided: upload page via AuthKit (D-026), client hash + worker check (D-027), base64 `upload_file` (D-028)
 - [ ] [USER] WorkOS: add the upload page's redirect URI (exact value given when the page is built)
-- [ ] [USER] B2: CORS rule on the dev bucket allowing PUT from the API origin (exact rule given with the upload API)
+- [ ] [USER] B2: CORS rule on the dev bucket (exact rule: `docs/runbooks/phase-3-setup.md` §1; needed only for the browser page)
 - [ ] T2 Catalog schema + Alembic migration: `documents`, `document_versions`, `ingestion_jobs`, status values, `pg_trgm` indexes, soft-delete columns — written (`migrations/versions/0002_catalog.py`); applies on next worker deploy, not yet run against Neon dev
 - [x] T2 Shared `Scope` + result contract (cursor, token budget): `shared/models.py`, `shared/scope.py`
-- [ ] T2 Upload API: presigned B2 PUT, confirm, SHA-256 dedup, new version on same path, job row + worker wake ‖
+- [ ] T2 Upload API: presigned B2 PUT, confirm, SHA-256 dedup, new version on same path, job row + worker wake ‖ — built (`shared/uploads.py`, `shared/blobstore.py`, `api/uploads_api.py`; `POST /v1/uploads`, `POST /v1/uploads/{doc_id}/{version}/confirm`), unit-tested with fakes; not yet run against Neon/B2; worker `/internal/jobs/wake` arrives with stage 1
 - [ ] T2 Stage 1 worker: claim job, sniff type, counts, embedded props, language, OCR/encryption flags → `metadata_extracted` ‖
 - [ ] T2 MCP tools `list_files`, `find_files` (exact/prefix/glob/regex/fuzzy), `get_file` ‖ — built (`shared/catalog.py`, `api/file_tools.py`), unit-tested with a fake catalog; SQL not yet run against Neon dev (needs migration 0002 deployed + integration test)
 - [ ] T2 Soft delete + restore

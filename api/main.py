@@ -5,6 +5,7 @@ Phase 1: `/health/deep` (token-protected) — one round trip to each service the
 Qdrant; Voyage from Phase 5, D-018), plus an API → worker call that writes to B2 and Neon,
 with the request_id forwarded.
 Phase 2: MCP server at `/mcp` (WorkOS AuthKit OAuth; see `api/mcp_server.py`).
+Phase 3: upload API at `/v1/uploads` (same AuthKit tokens, `write` scope; `api/uploads_api.py`).
 Later phases add the upload routes (P3) here.
 """
 
@@ -17,7 +18,8 @@ import httpx
 from fastapi import Depends, FastAPI
 from fastapi.responses import JSONResponse
 
-from api.mcp_server import McpConfig, build_mcp, mcp_config
+from api.mcp_server import McpConfig, build_mcp, make_verifier, mcp_config
+from api.uploads_api import upload_router
 from shared import __version__
 from shared.auth import make_internal_token_check
 from shared.config import Settings, get_settings
@@ -101,7 +103,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(SERVICE, settings.log_level)
     config = mcp_config(settings)
-    mcp = build_mcp(settings, config) if config else None
+    verifier = make_verifier(settings, config) if config else None
+    mcp = build_mcp(settings, config, verifier) if config else None
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -157,6 +160,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return JSONResponse(auth_server_metadata.get())
         except (httpx.HTTPError, ValueError):
             return JSONResponse({"error": "authorization server unavailable"}, status_code=502)
+
+    assert verifier is not None
+    app.include_router(upload_router(settings, verifier, config))
 
     # Last: the MCP app serves /mcp and /.well-known/oauth-protected-resource/mcp; the routes
     # above take precedence.
