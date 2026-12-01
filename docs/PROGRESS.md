@@ -4,7 +4,7 @@ Short, current state only. History lives in git, `CHANGELOG.md` and `docs/phases
 
 ## Now
 
-- **Current phase:** 0 — Accounts, repository and deployment pipeline
+- **Current phase:** 1 — Connectivity verification (Phase 0 done, D-016)
 - **Status:** deploy pipeline live on Render (dev); exit test passed 3 runs in a row (2026-12-01)
 - **Blocked on:** nothing; all Phase 0 accounts exist (no card on any)
 - **Next:** user approves the Phase 0 gate (`docs/phases/phase-0.md`) → start Phase 1
@@ -28,7 +28,7 @@ Short, current state only. History lives in git, `CHANGELOG.md` and `docs/phases
 - [x] [USER] First deploy via GitHub Actions → Render (step 4)
 - [x] Exit test passes in the cloud 3 runs in a row, no skips (runs 46572550857, 46573302640, 46573380573)
 - [x] Independent verification passed; gate review written in `docs/phases/phase-0.md`
-- [ ] [USER] Approve the Phase 0 gate
+- [x] [USER] Phase 0 gate approved (D-016)
 
 ## Parked (later phases — do not build yet)
 
