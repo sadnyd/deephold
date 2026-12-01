@@ -75,6 +75,22 @@ class BlobStore:
             url=str(url), headers={"Content-Type": content_type}, expires_in=PRESIGN_TTL_S
         )
 
+    def presign_get(self, key: str, disposition: str, content_type: str, ttl: int) -> str:
+        """Short-lived download link (D-042). The response headers are fixed by the signature:
+        always an attachment, with the stored type."""
+        url = self._client.generate_presigned_url(
+            "get_object",
+            Params={
+                "Bucket": self.bucket,
+                "Key": key,
+                "ResponseContentDisposition": disposition,
+                "ResponseContentType": content_type,
+            },
+            ExpiresIn=ttl,
+            HttpMethod="GET",
+        )
+        return str(url)
+
     def head_size(self, key: str) -> int | None:
         """Stored object size, or None when the object does not exist."""
         from botocore.exceptions import ClientError

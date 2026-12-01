@@ -15,7 +15,7 @@ indexes them, and any agent harness reaches them through one MCP server with pre
 
 | Doc | Use it for |
 | --- | --- |
-| `docs/design.md` — High-Level Design | Data model, locators, metadata rules, the MCP tools (16 since D-029), write-back limits |
+| `docs/design.md` — High-Level Design | Data model, locators, metadata rules, the MCP tools (17 since D-042), write-back limits |
 | `docs/architecture.md` — Cloud Architecture | Which service does what, free-tier limits, compatibility rules |
 | `docs/plan.md` — Phased Implementation Plan | Phase scope, checklists, exit tests, gates |
 | `docs/PROGRESS.md` | Current phase, what is done, what is blocked (agents update this) |

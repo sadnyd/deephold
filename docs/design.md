@@ -128,7 +128,7 @@ String form `d_812@3/slide:7/b:2#140-388`. Units: `page:N`, `slide:N`, `sheet:N`
 
 ## Agent tool surface (MCP)
 
-16 tools in three groups (`delete_file` and `restore_file` added in Phase 3, D-029). Every search tool takes the same optional `scope`; no scope = whole repository.
+17 tools in three groups (`delete_file` and `restore_file` added in Phase 3, D-029; `download_file` added by D-042). Every search tool takes the same optional `scope`; no scope = whole repository.
 
 ```json
 { "paths": ["/finance/**"], "filename": "*invoice*", "doc_ids": ["d_812"],
@@ -146,6 +146,7 @@ String form `d_812@3/slide:7/b:2#140-388`. Units: `page:N`, `slide:N`, `sheet:N`
 | `similar_files` | doc_id or filename, by = name \| content \| hash | Versions, near-duplicate names, similar summaries |
 | `list_tags` | prefix, with_counts | Taxonomy tags and synonyms |
 | `get_file` | doc_id | Metadata, tags with confidence, status, outline with locators |
+| `download_file` | doc_id, version | Short-lived link to the original bytes, with name, size, type, SHA-256 (D-042) |
 
 **Content tools**
 

@@ -19,9 +19,10 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError as SdkToolError
 from pydantic import Field, ValidationError
 
-from api.upload_service import make_upload_service, wake_worker
-from shared.catalog import Catalog, ListSort, MatchField, MatchMode
+from api.upload_service import _blob_store, make_upload_service, wake_worker
+from shared.catalog import DEFAULT_WORKSPACE, Catalog, ListSort, MatchField, MatchMode
 from shared.config import Settings
+from shared.downloads import DOWNLOAD_TTL_S, DownloadError, DownloadLink, find_download, make_link
 from shared.locator import Locator, LocatorError
 from shared.models import DocId, Scope
 from shared.parsed import DEFAULT_READ_TOKENS, MAX_WINDOW, Expand, ParsedReader
@@ -65,7 +66,7 @@ async def _run[T](fn: Callable[[], T]) -> T:
         return await anyio.to_thread.run_sync(fn)
     except ToolError:
         raise
-    except ScopeError as exc:
+    except (ScopeError, DownloadError) as exc:
         raise ToolError(str(exc)) from exc
     except Exception as exc:
         log.error("catalog call failed", extra={"fields": {"error": type(exc).__name__}})
@@ -312,3 +313,49 @@ def register_delete_tools(
         await anyio.to_thread.run_sync(lambda: sync_deleted_flag(settings, doc_id, False))
         threading.Thread(target=wake_worker, args=(settings,), daemon=True).start()
         return card.model_dump(mode="json")
+
+
+def make_download(settings: Settings) -> Callable[[str, int | None], DownloadLink]:
+    """`(doc_id, version) -> DownloadLink`, shared by the MCP tool and REST (D-042)."""
+
+    def download(doc_id: str, version: int | None) -> DownloadLink:
+        if settings.database_url is None:
+            raise ToolError("the file catalog is not configured on this server")
+        try:
+            blobs = _blob_store(settings)
+        except RuntimeError as exc:
+            raise ToolError("file storage is not configured on this server") from exc
+        target = find_download(
+            settings.database_url.get_secret_value(), DEFAULT_WORKSPACE, doc_id, version
+        )
+        return make_link(blobs.presign_get, target)
+
+    return download
+
+
+def register_download_tool(
+    server: MCPServer[Any],
+    settings: Settings,
+    require_read: Callable[[], object],
+    download: Callable[[str, int | None], DownloadLink] | None = None,
+) -> None:
+    get_link = download or make_download(settings)
+
+    @server.tool(
+        name="download_file",
+        title="Download original file",
+        description=(
+            "Get a link to download a file's original bytes (latest version, or `version`). "
+            f"The link works for {DOWNLOAD_TTL_S // 60} minutes without sign-in — fetch it "
+            "right away and do not share it. Returns name, size, type and `sha256` to check "
+            "the download (`verified: false` means the stored bytes were not checked yet). "
+            "Deleted files must be restored first. To read text, prefer `read`."
+        ),
+    )
+    async def download_file(
+        doc_id: DocId,
+        version: Annotated[int | None, Field(ge=1, le=2**31 - 1)] = None,
+    ) -> dict[str, Any]:
+        require_read()
+        link = await _run(lambda: get_link(doc_id, version))
+        return link.model_dump(mode="json")

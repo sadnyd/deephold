@@ -7,6 +7,7 @@ Short, current state only. History lives in git, `CHANGELOG.md` and `docs/phases
 - **Current phase:** 5 — chunk, index and search (Phases 0–4 done, D-016, D-019, D-025, D-034, D-039)
 - **Status:** Phase 4 done (`docs/phases/phase-4.md`). Phase 5 built on branch `phase-5` (276 unit tests; T3 review: nothing critical, 8 important fixed); not deployed — needs the [USER] keys first
 - **Blocked on:** nothing
+- **Side track (D-042, user request):** file download — MCP `download_file` + REST `GET /v1/files/{id}/download` (10-minute presigned B2 link, attachment only); branch `file-download`, unit-tested; check live after deploy
 - **Side track (D-035, user request):** hosted web app on Vercel (`web/`) with sign-in and a stored-files list; API `GET /v1/files` + CORS for `WEB_APP_URL`. Merged to `main` (PRs #8, #9); [USER] setup in `docs/runbooks/web-app-setup.md` (Vercel project, `WEB_APP_URL` on Render, B2 CORS); T3 auth review done (no high/medium, lows fixed); then a live sign-in check
 - **Next:** on approval: chunker + collections (parallel) → stage 5 → search tools → evals and exit test
 
@@ -30,7 +31,6 @@ Short, current state only. History lives in git, `CHANGELOG.md` and `docs/phases
 - User access control: 50-user cap + admin endpoint to toggle access (D-024) — Phase 9; admin UI after that. Until then, access stays the `render.yaml` allowlist (D-021).
 - Query-catalogue: numeric scope filters (Phase 6/8) and department/owner (Phase 6) accepted (D-023); email, HTML/VTT/SRT, images not now.
 - Scheduled job sweep: not now (D-033); revisit in Phase 9 or if a job sits queued over a day.
-- Raw-file download (presigned GET) for users/agents: not built; content access arrives with `read` in Phase 4.
 - Clean-up of `pending_upload` versions that are never confirmed (and their B2 objects).
 - Each exit-test run leaves 21 soft-deleted test files (rows + B2 bytes) under `/_exit/phase3/`; add a hard purge for test data before it matters.
 - `find_files` fuzzy mode scores every row instead of using the trigram index; fine at catalog sizes now.
