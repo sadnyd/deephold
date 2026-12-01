@@ -533,8 +533,8 @@ def parse_file(
                     f"the parser could not read this file ({type(exc).__name__}); "
                     f"fallback: {reason}"
                 ) from exc
-            blank = [PageInfo(n, is_blank=True) for n in range(1, count + 1)]
-            nodes, pages = merge_ocr([], blank, outcome)
+            empty = [PageInfo(n, is_blank=True) for n in range(1, count + 1)]
+            nodes, pages = merge_ocr([], empty, outcome)
             return build_document(doc_id, version, sha256, unit_kind, nodes, pages)
         if type(exc).__name__ in _PERMANENT_XBERG_ERRORS:
             err = type(exc).__name__
