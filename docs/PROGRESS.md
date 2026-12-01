@@ -7,7 +7,7 @@ Short, current state only. History lives in git, `CHANGELOG.md` and `docs/phases
 - **Current phase:** 3 — store and find files (Phases 0–2 done, D-016, D-019, D-025)
 - **Status:** Phase 3 parts 1–2 merged (PR #2 `da110ad`, PR #3 `3b72f6e`) and live on dev; exit tests (Phases 0–2) green ×2 on each merge
 - **Blocked on:** nothing
-- **Next:** upload page (also live-tests the REST presigned PUT) → `tests/exit/test_phase_3.py` → T3 review
+- **Next:** deploy upload page → [USER] B2 CORS + sign in and upload one file → `tests/exit/test_phase_3.py` → T3 review
 
 ## Phase 3 checklist (`‖` = parallel)
 
@@ -16,7 +16,7 @@ Live check on dev (2026-12-01, via MCP from an allowlisted writer): `upload_file
 
 - [ ] [USER] 20+ mixed, non-confidential sample files (PDF text + scanned, DOCX, PPTX, XLSX, CSV, TXT/MD, one encrypted PDF, one non-English, two near-identical names, one exact duplicate)
 - [x] [USER] Decided: upload page via AuthKit (D-026), client hash + worker check (D-027), base64 `upload_file` (D-028)
-- [ ] [USER] WorkOS: add the upload page's redirect URI (exact value given when the page is built)
+- [ ] [USER] WorkOS: upload-page sign-in — maybe nothing to do (CIMD); if a redirect-URI error shows, add the URI in `docs/runbooks/phase-3-setup.md` §2
 - [ ] [USER] B2: CORS rule on the dev bucket (exact rule: `docs/runbooks/phase-3-setup.md` §1; needed only for the browser page)
 - [x] T2 Catalog schema + Alembic migration: `documents`, `document_versions`, `ingestion_jobs`, status values, `pg_trgm` indexes, soft-delete columns — written (`migrations/versions/0002_catalog.py`); applied on Neon dev (verified 2026-12-01: catalog queries succeed)
 - [x] T2 Shared `Scope` + result contract (cursor, token budget): `shared/models.py`, `shared/scope.py`
@@ -25,7 +25,7 @@ Live check on dev (2026-12-01, via MCP from an allowlisted writer): `upload_file
 - [ ] T2 MCP tools `list_files`, `find_files` (exact/prefix/glob/regex/fuzzy), `get_file` ‖ — built (`shared/catalog.py`, `api/file_tools.py`), unit-tested with a fake catalog; SQL not yet run against Neon dev (needs migration 0002 deployed + integration test)
 - [x] T2 Soft delete + restore — built and live-checked on dev (D-029: REST `/v1/files` + MCP `delete_file` / `restore_file`, `list_files(include_deleted)`)
 - [ ] T2 MCP `upload_file` (write scope) — built (`api/file_tools.py`; base64, 10 MB cap checked before decoding, D-028), unit-tested; not yet run against Neon/B2
-- [ ] T1 Upload web page
+- [ ] T1 Upload web page — built (`/upload`, `api/upload_page.py`, `api/static/upload/`; AuthKit code + PKCE via CIMD client, server-side code exchange, strict CSP), unit-tested and viewed locally; sign-in and B2 PUT not yet tried live
 - [ ] T2 Unit + integration tests; `tests/exit/test_phase_3.py`; exit tests 3× green
 - [ ] T3 Fresh-agent verification + security review (upload auth, presigned URLs, regex input; `/mcp` has no request-body size limit, so a huge `upload_file` call is read into memory before the 10 MB check)
 

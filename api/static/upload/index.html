@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Deephold upload</title>
+  <link rel="stylesheet" href="/upload/app.css">
+  <script src="/upload/app.js" defer></script>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Deephold upload</h1>
+      <div id="who" class="muted"></div>
+    </header>
+
+    <section id="signed-out" hidden>
+      <p>Sign in with your Deephold account to upload files.</p>
+      <button id="sign-in" type="button">Sign in</button>
+    </section>
+
+    <section id="signed-in" hidden>
+      <form id="upload-form">
+        <label for="folder">Folder</label>
+        <input id="folder" name="folder" type="text" value="/" spellcheck="false"
+               autocomplete="off" required>
+        <p class="hint">Files go to <code>folder/filename</code>, e.g. <code>/finance/2025</code>.
+          Uploading to an existing path adds a new version.</p>
+
+        <label for="files">Files</label>
+        <input id="files" name="files" type="file" multiple required>
+
+        <div class="actions">
+          <button id="upload" type="submit">Upload</button>
+          <button id="sign-out" type="button" class="secondary">Sign out</button>
+        </div>
+      </form>
+
+      <table id="results" hidden>
+        <thead><tr><th>File</th><th>Path</th><th>Result</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </section>
+
+    <p id="message" role="status"></p>
+  </main>
+</body>
+</html>
