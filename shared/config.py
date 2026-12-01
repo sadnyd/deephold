@@ -7,6 +7,7 @@ Never hard-code secrets here.
 
 from functools import lru_cache
 from typing import Literal
+from urllib.parse import unquote, urlsplit
 
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -54,6 +55,14 @@ class Settings(BaseSettings):
             self.groq_api_key,
         ]
         values = [s.get_secret_value() for s in secrets if s is not None]
+        if self.database_url is not None:
+            # Also the bare password, in case an error echoes part of a malformed URL.
+            try:
+                password = urlsplit(self.database_url.get_secret_value()).password
+            except ValueError:
+                password = None
+            if password:
+                values += [password, unquote(password)]
         return [v for v in values if len(v) >= 6]
 
 

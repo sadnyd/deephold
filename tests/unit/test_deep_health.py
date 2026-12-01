@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
@@ -9,7 +10,8 @@ from pydantic import SecretStr
 import api.main
 import workers.app
 from shared.config import Settings
-from shared.health import CheckResult, run_checks, scrub
+from shared.health import CheckResult, NotConfiguredError, run_checks, scrub
+from shared.logs import request_id_var
 
 TOKEN = "test-token-123456"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
@@ -100,3 +102,92 @@ def test_failures_are_scrubbed_of_secrets() -> None:
 def test_secret_values_excludes_unset_and_short() -> None:
     s = Settings(internal_api_token=SecretStr("x"), groq_api_key=SecretStr("gsk-long-enough"))
     assert s.secret_values() == ["gsk-long-enough"]
+
+
+def test_worker_fails_closed_without_configured_token() -> None:
+    client = TestClient(workers.app.create_app(Settings()))
+    assert client.get("/health/deep", headers=AUTH).status_code == 503
+    assert client.post("/internal/roundtrip", headers=AUTH).status_code == 503
+
+
+def test_non_ascii_authorization_header_is_401_not_500() -> None:
+    client = TestClient(workers.app.create_app(settings()), raise_server_exceptions=False)
+    response = client.get("/health/deep", headers={"Authorization": "Bearer café".encode()})  # type: ignore[dict-item]
+    assert response.status_code == 401
+
+
+def test_scrub_removes_db_password_and_urls() -> None:
+    s = Settings(database_url=SecretStr("postgresql://user:s3cr3t-pass@host/db?sslmode=require"))
+    message = 'invalid conninfo near "postgresql://user:s3cr3t-pass@host/db" (s3cr3t-pass)'
+
+    cleaned = scrub(message, s.secret_values())
+
+    assert "s3cr3t-pass" not in cleaned
+    assert "user:" not in cleaned
+    assert "postgresql://***" in cleaned
+
+
+# --- API → worker round trip (no network: httpx.post is replaced) ---------------------------
+
+
+def _roundtrip_settings() -> Settings:
+    return settings(worker_base_url="https://worker.example")
+
+
+def _fake_post(response: httpx.Response) -> Callable[..., httpx.Response]:
+    def post(url: str, **kwargs: object) -> httpx.Response:
+        assert url == "https://worker.example/internal/roundtrip"
+        headers = kwargs["headers"]
+        assert isinstance(headers, dict)
+        assert headers["Authorization"] == f"Bearer {TOKEN}"
+        return response
+
+    return post
+
+
+def test_roundtrip_succeeds_when_worker_echoes_request_id(monkeypatch: pytest.MonkeyPatch) -> None:
+    body = {"status": "ok", "request_id": "rid-1", "commit": "abcdef123", "checks": []}
+    monkeypatch.setattr(api.main.httpx, "post", _fake_post(httpx.Response(200, json=body)))
+    token = request_id_var.set("rid-1")
+    try:
+        detail = api.main.check_worker_roundtrip(_roundtrip_settings())
+    finally:
+        request_id_var.reset(token)
+    assert "request_id forwarded" in detail
+
+
+@pytest.mark.parametrize(
+    ("response", "message"),
+    [
+        (
+            httpx.Response(200, json={"status": "ok", "request_id": "other", "commit": "x"}),
+            "request_id",
+        ),
+        (httpx.Response(502, text="<html>Bad gateway</html>"), "non-JSON"),
+        (
+            httpx.Response(
+                503,
+                json={
+                    "status": "fail",
+                    "checks": [{"name": "neon", "ok": False, "detail": "down"}],
+                },
+            ),
+            "neon: down",
+        ),
+    ],
+)
+def test_roundtrip_failures_are_reported(
+    monkeypatch: pytest.MonkeyPatch, response: httpx.Response, message: str
+) -> None:
+    monkeypatch.setattr(api.main.httpx, "post", _fake_post(response))
+    token = request_id_var.set("rid-1")
+    try:
+        with pytest.raises(RuntimeError, match=message):
+            api.main.check_worker_roundtrip(_roundtrip_settings())
+    finally:
+        request_id_var.reset(token)
+
+
+def test_roundtrip_not_configured_names_missing_settings() -> None:
+    with pytest.raises(NotConfiguredError, match="WORKER_BASE_URL"):
+        api.main.check_worker_roundtrip(settings())
