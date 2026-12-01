@@ -162,7 +162,7 @@ Agents must never create accounts, enter card details, accept terms, or type pas
 
 ## 9. Environments and data
 
-- **dev** and **prod** are separate: Neon branch `dev` vs `main`; Qdrant collection prefix `dev_` vs `prod_`; B2 prefix `dev/` vs `prod/`; Render services `deephold-api-dev` / `deephold-worker-dev` vs `deephold-api` / `deephold-worker` (prod added later).
+- **dev** and **prod** are separate: Neon branch `dev` vs `production`; Qdrant collection prefix `dev_` vs `prod_`; B2 prefix `dev/` vs `prod/`; Render services `deephold-api-dev` / `deephold-worker-dev` vs `deephold-api` / `deephold-worker` (prod added later).
 - Agents work against **dev only**. Promotion to prod is a CI job the user triggers.
 - Free tiers (Groq, Gemini-style APIs) may retain or train on inputs depending on the provider. Use only non-confidential sample documents until a paid, no-training tier is in place.
 

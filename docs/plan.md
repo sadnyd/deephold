@@ -20,12 +20,12 @@
 
 Goal: every account exists, secrets are stored safely, a push to GitHub deploys to the cloud.
 
-- [ ] [USER] Create accounts: Render, Backblaze B2, Neon, Qdrant Cloud, WorkOS, Voyage AI, Groq (LlamaParse in Phase 4). No card on any (D-011, D-013, D-015).
-- [ ] [USER] Pick one geography for all regions; record in `DECISIONS.md`.
-- [ ] [USER] Create resources: B2 bucket (`raw/`, `parsed/`), Neon project, free Qdrant cluster, Render Blueprint (API + worker services).
-- [ ] [USER] Store keys in Render environment variables and GitHub Actions secrets. No key in the repo.
-- [ ] Repo with `api/` (Render) and `workers/` (Render worker service); CI and deploy workflows on push to `main`.
-- [ ] Placeholder `/health` on both Render services.
+- [x] [USER] Create accounts: Render, Backblaze B2, Neon, Qdrant Cloud, WorkOS, Voyage AI, Groq (LlamaParse in Phase 4). No card on any (D-011, D-013, D-015).
+- [x] [USER] Pick one geography for all regions; record in `DECISIONS.md`.
+- [x] [USER] Create resources: B2 bucket (`raw/`, `parsed/`), Neon project, free Qdrant cluster, Render Blueprint (API + worker services).
+- [x] [USER] Store keys in Render environment variables and GitHub Actions secrets. No key in the repo.
+- [x] Repo with `api/` (Render) and `workers/` (Render worker service); CI and deploy workflows on push to `main`.
+- [x] Placeholder `/health` on both Render services.
 
 Exit test: a commit to `main` deploys both units; `GET /health` returns `ok` from the public URL; the worker's `/health` returns `ok`.
 
