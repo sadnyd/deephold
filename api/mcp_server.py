@@ -25,7 +25,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.applications import Starlette
 
-from api.file_tools import register_file_tools, register_upload_tool
+from api.file_tools import register_delete_tools, register_file_tools, register_upload_tool
 from shared import __version__
 from shared.config import Settings
 
@@ -153,7 +153,8 @@ def build_mcp(
             "Deephold stores the user's files and gives agents precise tools to find and read "
             "them. Use `list_files` to browse, `find_files` to look a file up by name (exact, "
             "prefix, glob, regex or fuzzy for misspellings) and `get_file` for one file's "
-            "metadata and processing status. Writers add files with `upload_file`. "
+            "metadata and processing status. Writers add files with `upload_file` and "
+            "soft-delete or restore them with `delete_file` / `restore_file`. "
             "Content search arrives in later phases."
         ),
         version=__version__,
@@ -195,6 +196,7 @@ def build_mcp(
 
     register_file_tools(server, settings, lambda: require_scope(READ))
     register_upload_tool(server, settings, lambda: require_scope(WRITE))
+    register_delete_tools(server, settings, lambda: require_scope(WRITE))
 
     app = server.streamable_http_app(
         streamable_http_path="/mcp",

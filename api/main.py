@@ -5,7 +5,8 @@ Phase 1: `/health/deep` (token-protected) — one round trip to each service the
 Qdrant; Voyage from Phase 5, D-018), plus an API → worker call that writes to B2 and Neon,
 with the request_id forwarded.
 Phase 2: MCP server at `/mcp` (WorkOS AuthKit OAuth; see `api/mcp_server.py`).
-Phase 3: upload API at `/v1/uploads` (same AuthKit tokens, `write` scope; `api/uploads_api.py`).
+Phase 3: upload API at `/v1/uploads` and soft delete/restore at `/v1/files` (same AuthKit tokens,
+`write` scope; `api/uploads_api.py`, `api/files_api.py`).
 Later phases add the upload routes (P3) here.
 """
 
@@ -18,6 +19,7 @@ import httpx
 from fastapi import Depends, FastAPI
 from fastapi.responses import JSONResponse
 
+from api.files_api import files_router
 from api.mcp_server import McpConfig, build_mcp, make_verifier, mcp_config
 from api.uploads_api import upload_router
 from shared import __version__
@@ -163,6 +165,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     assert verifier is not None
     app.include_router(upload_router(settings, verifier, config))
+    app.include_router(files_router(settings, verifier, config))
 
     # Last: the MCP app serves /mcp and /.well-known/oauth-protected-resource/mcp; the routes
     # above take precedence.

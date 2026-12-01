@@ -5,22 +5,25 @@ Short, current state only. History lives in git, `CHANGELOG.md` and `docs/phases
 ## Now
 
 - **Current phase:** 3 — store and find files (Phases 0–2 done, D-016, D-019, D-025)
-- **Status:** Phase 3 planned (branch `phase-3`); schema first
+- **Status:** Phase 3 part 1 merged (PR #2, `da110ad`) and live on dev; exit tests (Phases 0–2) green ×2 on the merge
 - **Blocked on:** nothing
-- **Next:** deploy to dev + integration tests on Neon/B2 → soft delete/restore → upload page
+- **Next:** deploy soft delete + live check → upload page (also live-tests the REST presigned PUT) → `tests/exit/test_phase_3.py`
 
 ## Phase 3 checklist (`‖` = parallel)
+
+Live check on dev (2026-12-01, via MCP from an allowlisted writer): `upload_file` → B2 write + confirm; stage 1 reached `metadata_extracted` in ~2 s (hash verified, `text/plain`, `en`); identical bytes at a new path → `duplicate` (no upload); same bytes, same path → `unchanged`; new bytes → version 2; `find_files` fuzzy (misspelled, score 0.5), prefix, glob, regex on path; bad regex → clear error; `list_files` path + type scope. Test files live under `/_integration/` in dev. **Not yet live-tested:** REST `POST /v1/uploads` presigned PUT (needs a bearer token outside an MCP client).
+
 
 - [ ] [USER] 20+ mixed, non-confidential sample files (PDF text + scanned, DOCX, PPTX, XLSX, CSV, TXT/MD, one encrypted PDF, one non-English, two near-identical names, one exact duplicate)
 - [x] [USER] Decided: upload page via AuthKit (D-026), client hash + worker check (D-027), base64 `upload_file` (D-028)
 - [ ] [USER] WorkOS: add the upload page's redirect URI (exact value given when the page is built)
 - [ ] [USER] B2: CORS rule on the dev bucket (exact rule: `docs/runbooks/phase-3-setup.md` §1; needed only for the browser page)
-- [ ] T2 Catalog schema + Alembic migration: `documents`, `document_versions`, `ingestion_jobs`, status values, `pg_trgm` indexes, soft-delete columns — written (`migrations/versions/0002_catalog.py`); applies on next worker deploy, not yet run against Neon dev
+- [x] T2 Catalog schema + Alembic migration: `documents`, `document_versions`, `ingestion_jobs`, status values, `pg_trgm` indexes, soft-delete columns — written (`migrations/versions/0002_catalog.py`); applied on Neon dev (verified 2026-12-01: catalog queries succeed)
 - [x] T2 Shared `Scope` + result contract (cursor, token budget): `shared/models.py`, `shared/scope.py`
 - [ ] T2 Upload API: presigned B2 PUT, confirm, SHA-256 dedup, new version on same path, job row + worker wake ‖ — built (`shared/uploads.py`, `shared/blobstore.py`, `api/uploads_api.py`; `POST /v1/uploads`, `POST /v1/uploads/{doc_id}/{version}/confirm`), unit-tested with fakes; not yet run against Neon/B2; worker `/internal/jobs/wake` arrives with stage 1
 - [ ] T2 Stage 1 worker: claim job, sniff type, counts, embedded props, language, OCR/encryption flags → `metadata_extracted` ‖ — built (`workers/stage1.py`, `workers/jobs.py`, `POST /internal/jobs/wake`; deps pypdf, defusedxml, langdetect), unit-tested on generated PDF/DOCX/PPTX/XLSX/text samples; not yet run on Render/Neon/B2
 - [ ] T2 MCP tools `list_files`, `find_files` (exact/prefix/glob/regex/fuzzy), `get_file` ‖ — built (`shared/catalog.py`, `api/file_tools.py`), unit-tested with a fake catalog; SQL not yet run against Neon dev (needs migration 0002 deployed + integration test)
-- [ ] T2 Soft delete + restore
+- [ ] T2 Soft delete + restore — built (D-029: REST `/v1/files` + MCP `delete_file` / `restore_file`, `list_files(include_deleted)`), unit-tested; not yet deployed
 - [ ] T2 MCP `upload_file` (write scope) — built (`api/file_tools.py`; base64, 10 MB cap checked before decoding, D-028), unit-tested; not yet run against Neon/B2
 - [ ] T1 Upload web page
 - [ ] T2 Unit + integration tests; `tests/exit/test_phase_3.py`; exit tests 3× green
