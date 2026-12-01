@@ -1,0 +1,52 @@
+[project]
+name = "deephold"
+version = "0.1.0"
+description = "LLM-agnostic data layer: upload files once, any agent harness reaches them through MCP."
+readme = "README.md"
+requires-python = ">=3.12,<3.14"
+# Runtime dependencies of the Cloud Run API image. Keep this list small.
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    "pydantic-settings>=2.6",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "httpx>=0.27",
+    "ruff>=0.8",
+    "mypy>=1.13",
+]
+# Modal worker dependencies; not installed in the API image.
+workers = [
+    "modal>=0.67",
+]
+
+[tool.uv]
+# This repo is a set of deployable apps, not a library: no wheel is built.
+package = false
+default-groups = ["dev"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "S", "RUF"]
+ignore = ["S101"]  # assert is fine in tests
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["api", "shared"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests/unit"]
+markers = [
+    "exit: phase exit tests; run against deployed cloud resources",
+]

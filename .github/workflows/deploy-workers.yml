@@ -1,0 +1,63 @@
+# Deploy the Modal app and call `ping`.
+# Push to main → Modal env `dev`. Manual run with target=main → Modal env `main` (prod). See D-007.
+name: deploy-workers
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Modal environment
+        type: choice
+        options: [dev, main]
+        default: dev
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-workers-${{ inputs.target || 'dev' }}
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # GitHub environment holding the Modal token: dev → dev, main → prod.
+    environment: ${{ (inputs.target || 'dev') == 'main' && 'prod' || 'dev' }}
+    env:
+      MODAL_ENVIRONMENT: ${{ inputs.target || 'dev' }}
+      UV_NO_SYNC: "1"  # keep the workers-only environment from the install step
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Install worker dependencies
+        run: uv sync --frozen --no-default-groups --group workers
+
+      - name: Deploy Modal app
+        run: uv run modal deploy --env "$MODAL_ENVIRONMENT" workers/app.py
+
+      - name: Smoke test ping
+        run: |
+          uv run python - <<'PY'
+          import os
+          import modal
+
+          ping = modal.Function.from_name(
+              "deephold-workers", "ping", environment_name=os.environ["MODAL_ENVIRONMENT"]
+          )
+          result = ping.remote()
+          print(result)
+          assert result == {"status": "ok", "service": "workers"}, result
+          PY

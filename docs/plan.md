@@ -1,0 +1,155 @@
+# Deephold — Phased Implementation Plan
+
+> Repo copy of the living doc: https://claude.ai/artifact/Txrz4pYmF8grCzeRXnRjXn
+> Last synced: 2026-12-01. Current phase and status live in `PROGRESS.md`, not here.
+
+![Phase map](img/phase-map.png)
+
+## How the phases work
+
+- Each phase ships something that works on its own.
+- Each phase has one exit test, run against the deployed system (`tests/exit/test_phase_N.py`).
+- A gate after every phase: continue, reorder or stop. Later phases are plans, not commitments.
+- Build on, never rebuild: phases add; they do not reshape earlier work.
+- Cloud only, including development: GitHub + Actions + Codespaces; nothing runs on a laptop.
+- Re-run all earlier exit tests at every gate.
+
+## Foundation
+
+### Phase 0 — Accounts, repository and deployment pipeline
+
+Goal: every account exists, secrets are stored safely, a push to GitHub deploys to the cloud.
+
+- [ ] [USER] Create accounts: Cloudflare, Neon, Qdrant Cloud, Modal, Google Cloud, WorkOS, Voyage AI, Groq (LlamaParse in Phase 4).
+- [ ] [USER] Pick one geography for all regions; record in `DECISIONS.md`.
+- [ ] [USER] Create resources: R2 bucket (`raw/`, `parsed/`), Neon project, free Qdrant cluster, Modal workspace, GCP project with Cloud Run.
+- [ ] [USER] Store keys in Secret Manager, Modal Secrets, GitHub Actions secrets. No key in the repo.
+- [ ] [USER] GCP budget alert.
+- [ ] Repo with `api/` (Cloud Run) and `workers/` (Modal); CI and deploy workflows on push to `main`.
+- [ ] Placeholder `/health` on Cloud Run and placeholder Modal function.
+
+Exit test: a commit to `main` deploys both units; `GET /health` returns `ok` from the public URL; the Modal `ping` function answers.
+
+### Phase 1 — Connectivity verification
+
+- [ ] `/health/deep`: one round trip per service with pass/fail and latency — R2 put/get/delete; Neon `SELECT 1` + scratch table; Qdrant scratch collection with dense + BM25, upsert, hybrid query, delete; Modal spawn that writes to R2 and Neon; Voyage embed; Groq JSON completion.
+- [ ] Same checks from inside a Modal function.
+- [ ] Alembic migrations with empty baseline.
+- [ ] Structured logging with `request_id` flowing Cloud Run → Modal.
+
+Exit test: `/health/deep` green from Cloud Run and Modal, three runs in a row.
+
+### Phase 2 — MCP server and agent auth, end to end
+
+- [ ] MCP server (official Python SDK, streamable HTTP) at `/mcp`.
+- [ ] WorkOS AuthKit as OAuth server; protected-resource metadata; bearer token verification.
+- [ ] Tool `ping`: caller identity + health summary.
+- [ ] Scope model `read`, `write`, `metadata:write`.
+- [ ] Connection guides: Claude Code, Codex, Copilot, Cursor.
+
+Exit test: two harnesses sign in, list tools, call `ping`; unauthenticated request refused.
+
+## Core layer
+
+### Phase 3 — Store and find files
+
+- [ ] Catalog schema: `documents`, `document_versions`, `ingestion_jobs`, status values.
+- [ ] Upload API: presigned R2 URL, confirm, SHA-256 dedup, versions on same path.
+- [ ] Upload web page + MCP `upload_file`.
+- [ ] Stage 1 (Modal): type sniffing, counts, embedded properties, language, OCR/encryption flags.
+- [ ] Soft delete and restore.
+- [ ] Tools `list_files`, `find_files` (exact, prefix, glob, regex, fuzzy via `pg_trgm`), `get_file` (metadata + status).
+- [ ] Shared `scope` and result contract (cursor, token budget).
+
+Exit test: 20 mixed files upload in < 1 s each; agent lists them, fuzzy-finds one by a misspelled name, sees status reach `metadata_extracted`.
+
+### Phase 4 — Parse and read exact text
+
+- [ ] Stage 2: Docling into units and blocks, OCR for scans.
+- [ ] Parsed JSON in R2; `units`/`blocks` in Neon with locators.
+- [ ] LlamaParse fallback.
+- [ ] `get_file` outline; MCP `read(locator, expand, window, max_tokens)`.
+- [ ] Reprocess endpoint.
+
+Exit test: agent opens a deck outline, reads slide 7, expands to its section, quotes exact text with locator.
+
+### Phase 5 — Chunk, index and search
+
+- [ ] Stage 4 chunking with contextual headers.
+- [ ] Stage 5: Voyage dense + Qdrant BM25 sparse in one collection; payload indexes for scope fields.
+- [ ] File-level Qdrant collection.
+- [ ] `keyword_search` (BM25/phrase in Qdrant; exact/regex in Postgres) at file and chunk level.
+- [ ] `semantic_search` dense/sparse/hybrid, RRF, weights, `min_score`, per-method scores.
+- [ ] Scope as pre-filter in Qdrant.
+- [ ] Golden set: 20 questions with answer locators (seed from `query-catalogue.md`).
+
+Exit test: hybrid recall@5 ≥ 15/20; single-file scope never leaks other files.
+
+## Enrichment
+
+### Phase 6 — Metadata extraction and tagging
+
+- [ ] Taxonomy tables + synonyms; seed taxonomy.
+- [ ] Stage 3 deterministic pass; Groq LLM pass with taxonomy-constrained JSON; reconciliation with source, confidence, tagger version.
+- [ ] Fiscal year April–March default.
+- [ ] Chunk-level metadata to Qdrant payloads; file summaries to file-level collection.
+- [ ] Review queue page; Groq rate limiter and backlog.
+- [ ] `list_tags`, `similar_files`; tag, period, entity filters in `scope`.
+
+Exit test: 27/30 spot-checked files have correct type and period; "finance files for FY2025" returns the right files.
+
+### Phase 7 — Tables, entities and cross-file links
+
+- [ ] Tables to Parquet in R2 + `structured_tables`.
+- [ ] `describe_tables`, read-only `query_table` (DuckDB on Modal, row/time caps).
+- [ ] Entity normalisation; `entities`, `chunk_entities`.
+- [ ] Link graph (versions, near-duplicates, mentions, references); `find_related`.
+
+Exit test: the design-doc walkthrough runs end to end with citations.
+
+### Phase 8 — Agent metadata write-back
+
+- [ ] `update_metadata`, `metadata_history` with field rules, evidence check, taxonomy, caps, soft removal, `if_revision`.
+- [ ] Auto-apply vs propose per agent; review queue integration.
+- [ ] Custom field registry with admin approval.
+- [ ] Precedence on re-runs; `stale` flags.
+
+Exit test: evidenced fix applies; un-evidenced edit rejected; fix survives re-tag; revert works.
+
+## Hardening
+
+### Phase 9 — Security, audit, evaluation and operations
+
+- [ ] Workspace isolation; server-side permission filters.
+- [ ] Audit log of every tool call.
+- [ ] Status events (webhook or SSE).
+- [ ] Auto re-index on parser/tagger/embedder version change.
+- [ ] Observability incl. usage against free-tier limits.
+- [ ] Evaluation in CI (50+ questions).
+- [ ] Scheduled Neon catalog export to R2.
+- [ ] Optional reranker if evals justify it.
+
+Exit test: second workspace cannot see first workspace's files; every call audited; usage dashboard shows consumption vs limits.
+
+## Proposed additions from the query catalogue (pending approval at the Phase 2 gate)
+
+From `query-catalogue.md`. Not yet accepted; record the decision in `DECISIONS.md`.
+
+| Addition | Phase |
+| --- | --- |
+| Email files (EML, MSG): body + attachments as linked files | 4 (parse), 7 (links) |
+| HTML, VTT/SRT transcripts, standalone images (OCR) | 4, and Phase 3 test set |
+| Numeric range filters and custom fields in `scope` (e.g. amount > 1 lakh) | 6 or 8 |
+| Department / owner as a taxonomy field | 6 |
+
+## Decisions to make between phases
+
+| Gate | Decide |
+| --- | --- |
+| After 1 | Final region for every service |
+| After 2 | Which harnesses to support first; accept query-catalogue additions |
+| After 4 | Docling alone vs routine LlamaParse |
+| After 5 | Embedding model and vector size |
+| After 6 | Taxonomy owner and review cadence |
+| After 7 | Write-back now, or straight to hardening |
+| After 8 | Who the second user is |

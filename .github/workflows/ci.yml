@@ -1,0 +1,42 @@
+# Lint, format, types, unit tests, worker import check.
+# Runs on pull requests and non-main pushes; the deploy workflows call it before deploying,
+# so a push to main runs it exactly once per deploy.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches-ignore: [main]
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Install dependencies (all groups)
+        run: uv sync --frozen --all-groups
+
+      - name: Lint
+        run: uv run ruff check .
+
+      - name: Format
+        run: uv run ruff format --check .
+
+      - name: Types
+        run: uv run mypy
+
+      - name: Unit tests
+        run: uv run pytest
+
+      - name: Worker module imports
+        run: uv run python -c "import workers.app"
