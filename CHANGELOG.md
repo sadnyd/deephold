@@ -2,6 +2,24 @@
 
 One section per phase. Newest first.
 
+## Unreleased — multiple users, private workspaces (D-043)
+
+**Added**
+- Neon `users` and `user_events` tables (migration 0006). Each user has a private workspace; the owner (`OWNER_USER_ID`) keeps `default`.
+- Automatic admission of the first 5 sign-ins ever (`AUTO_ADMIT_LIMIT`), then a waitlist; `MAX_USERS` (10) active users at most.
+- `/internal/users` (internal token): list, add/approve/restore, change role, remove (soft). `scripts/users.py` and the `manage-users` GitHub workflow call it. Runbook `docs/runbooks/manage-users.md`.
+- `ping` reports `access` (`active` / `waiting`) and role; it no longer needs the `read` scope.
+- Exit test `tests/exit/test_phase_5a.py`.
+
+**Changed**
+- Every MCP tool and REST route works in the caller's workspace; another user's file answers "not found". `Catalog`, `ParsedReader` and `SearchService` take a required `workspace`.
+- `POST /internal/reprocess` takes an optional `workspace` (default `default`).
+
+**Removed**
+- `MCP_READER_SUBJECTS` / `MCP_WRITER_SUBJECTS` allowlist (D-021, superseded). Anyone on it other than the owner now gets a private workspace and no longer sees `default`.
+
+**Security review (T3, fresh agent):** no high. Fixed: emails masked in the CLI/Actions output (M1); restore could re-queue another workspace's index job (L1); sign-ins refused when `OWNER_USER_ID` is unset, and an owner row outside `default` is logged (L2). Accepted: deploy ordering (L3, runbook step), writers by default with shared quotas (L4, D-043 Q3), 30 s revocation lag across processes (L5), shared query-embedding cache (L6, query vectors only).
+
 ## Phase 4 — 2026-12-01 (parse and read exact text)
 
 **Added**

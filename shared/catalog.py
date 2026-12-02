@@ -207,7 +207,7 @@ def _iso(value: datetime) -> str:
 class Catalog:
     """Runs catalog queries on Neon. One short connection per call (pooled endpoint)."""
 
-    def __init__(self, database_url: str, workspace: str = DEFAULT_WORKSPACE) -> None:
+    def __init__(self, database_url: str, workspace: str) -> None:
         self._url = database_url
         self.workspace = workspace
 
@@ -362,7 +362,8 @@ class Catalog:
                         SELECT v.doc_id, v.version, 'index'
                         FROM documents d JOIN document_versions v
                           ON v.doc_id = d.doc_id AND v.version = d.latest_version
-                        WHERE d.doc_id = %(doc_id)s AND v.status IN ('chunked', 'indexed')
+                        WHERE d.doc_id = %(doc_id)s AND d.workspace_id = %(ws)s
+                          AND d.deleted_at IS NULL AND v.status IN ('chunked', 'indexed')
                         ON CONFLICT (doc_id, version, stage) DO UPDATE
                         SET status = 'queued', attempts = 0, run_after = now(),
                             last_error = NULL, locked_by = NULL, locked_at = NULL,

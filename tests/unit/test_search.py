@@ -288,7 +288,7 @@ def test_folder_globs_map_to_payload_prefixes() -> None:
 
 
 def test_simple_scope_needs_no_database() -> None:
-    svc = SearchService("postgresql://unused", None, None)
+    svc = SearchService("postgresql://unused", None, None, "default")
     flt = svc.scope_filter(Scope(paths=["/finance/**"], types=[".PDF"]))
     assert flt == ScopeFilter("default", types=["pdf"], folders=["/finance/"])
     assert svc.scope_filter(None) == ScopeFilter("default")
@@ -368,7 +368,7 @@ def test_empty_doc_ids_scope_is_refused() -> None:
     from shared.scope import ScopeError
 
     with pytest.raises(ScopeError):
-        SearchService("postgresql://unused", None, None).scope_filter(Scope(doc_ids=[]))
+        SearchService("postgresql://unused", None, None, "default").scope_filter(Scope(doc_ids=[]))
 
 
 def test_snippet_at_position() -> None:

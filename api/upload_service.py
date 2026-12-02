@@ -8,7 +8,6 @@ import logging
 import httpx
 
 from shared.blobstore import BlobStore
-from shared.catalog import DEFAULT_WORKSPACE
 from shared.config import Settings
 from shared.logs import request_id_var
 from shared.uploads import PostgresUploadDB, UploadError, UploadService
@@ -47,7 +46,7 @@ def _blob_store(settings: Settings) -> BlobStore:
     return store
 
 
-def make_upload_service(settings: Settings) -> UploadService:
+def make_upload_service(settings: Settings, workspace: str) -> UploadService:
     if settings.database_url is None:
         raise UploadError(503, "uploads are not configured on this server")
     try:
@@ -58,6 +57,6 @@ def make_upload_service(settings: Settings) -> UploadService:
         PostgresUploadDB(settings.database_url.get_secret_value()),
         blobs,
         env=settings.app_env,
-        workspace=DEFAULT_WORKSPACE,
+        workspace=workspace,
         max_bytes=settings.upload_max_bytes,
     )

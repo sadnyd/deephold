@@ -14,13 +14,13 @@ from collections.abc import Callable
 from typing import Annotated, Any
 
 import anyio
-from mcp.server.auth.provider import AccessToken
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError as SdkToolError
 from pydantic import Field, ValidationError
 
+from api.caller import CallerToken
 from api.upload_service import _blob_store, make_upload_service, wake_worker
-from shared.catalog import DEFAULT_WORKSPACE, Catalog, ListSort, MatchField, MatchMode
+from shared.catalog import Catalog, ListSort, MatchField, MatchMode
 from shared.config import Settings
 from shared.downloads import DOWNLOAD_TTL_S, DownloadError, DownloadLink, find_download, make_link
 from shared.locator import Locator, LocatorError
@@ -52,11 +52,13 @@ class ToolError(SdkToolError):
     """Raised on purpose; the SDK shows its message to the agent (other errors stay generic)."""
 
 
-def make_catalog_factory(settings: Settings) -> Callable[[], Catalog]:
-    def factory() -> Catalog:
+def make_catalog_factory(settings: Settings) -> Callable[[str], Catalog]:
+    """`workspace -> Catalog`: every catalog is bound to the caller's workspace (D-043)."""
+
+    def factory(workspace: str) -> Catalog:
         if settings.database_url is None:
             raise ToolError("the file catalog is not configured on this server")
-        return Catalog(settings.database_url.get_secret_value())
+        return Catalog(settings.database_url.get_secret_value(), workspace)
 
     return factory
 
@@ -76,15 +78,15 @@ async def _run[T](fn: Callable[[], T]) -> T:
 def register_file_tools(
     server: MCPServer[Any],
     settings: Settings,
-    require_read: Callable[[], object],
-    catalog_factory: Callable[[], Catalog] | None = None,
+    require_read: Callable[[], CallerToken],
+    catalog_factory: Callable[[str], Catalog] | None = None,
 ) -> None:
     catalog = catalog_factory or make_catalog_factory(settings)
 
-    def reader() -> ParsedReader:
+    def reader(workspace: str) -> ParsedReader:
         if settings.database_url is None:
             raise ToolError("the file catalog is not configured on this server")
-        return ParsedReader(settings.database_url.get_secret_value())
+        return ParsedReader(settings.database_url.get_secret_value(), workspace)
 
     @server.tool(
         name="list_files",
@@ -108,9 +110,9 @@ def register_file_tools(
             bool, Field(description="Also list soft-deleted files (to find one to restore).")
         ] = False,
     ) -> dict[str, Any]:
-        require_read()
+        ws = require_read().workspace
         page = await _run(
-            lambda: catalog().list_files(
+            lambda: catalog(ws).list_files(
                 scope, sort, page_size, cursor, clamp_budget(token_budget), include_deleted
             )
         )
@@ -137,9 +139,9 @@ def register_file_tools(
         cursor: Cursor = None,
         token_budget: TokenBudget = None,
     ) -> dict[str, Any]:
-        require_read()
+        ws = require_read().workspace
         page = await _run(
-            lambda: catalog().find_files(
+            lambda: catalog(ws).find_files(
                 query, match, field, scope, page_size, cursor, clamp_budget(token_budget)
             )
         )
@@ -164,14 +166,14 @@ def register_file_tools(
         ] = None,
         token_budget: TokenBudget = None,
     ) -> dict[str, Any]:
-        require_read()
-        detail = await _run(lambda: catalog().get_file(doc_id))
+        ws = require_read().workspace
+        detail = await _run(lambda: catalog(ws).get_file(doc_id))
         if detail is None:
             raise ToolError(f"no file with doc_id {doc_id}")
         result = detail.model_dump(mode="json")
         if not detail.file.deleted:
             outline = await _run(
-                lambda: reader().outline(doc_id, outline_cursor, clamp_budget(token_budget))
+                lambda: reader(ws).outline(doc_id, outline_cursor, clamp_budget(token_budget))
             )
             result["outline"] = outline.model_dump(mode="json") if outline else None
         return result
@@ -203,12 +205,12 @@ def register_file_tools(
             Field(max_length=20, description="`next_cursor` from a truncated read."),
         ] = None,
     ) -> dict[str, Any]:
-        require_read()
+        ws = require_read().workspace
         try:
             loc = Locator.parse(locator)
         except LocatorError as exc:
             raise ToolError(str(exc)) from exc
-        result = await _run(lambda: reader().read(loc, expand, window, max_tokens, cursor))
+        result = await _run(lambda: reader(ws).read(loc, expand, window, max_tokens, cursor))
         return result.model_dump(mode="json", exclude_none=True)
 
 
@@ -229,8 +231,8 @@ def _decode_base64(content: str, max_bytes: int) -> bytes:
 def register_upload_tool(
     server: MCPServer[Any],
     settings: Settings,
-    require_write: Callable[[], AccessToken],
-    service_factory: Callable[[Settings], UploadService] | None = None,
+    require_write: Callable[[], CallerToken],
+    service_factory: Callable[[Settings, str], UploadService] | None = None,
 ) -> None:
     max_bytes = settings.mcp_upload_max_bytes
 
@@ -257,7 +259,7 @@ def register_upload_tool(
         actor = access.subject or "unknown"
 
         def run() -> UploadResult:
-            svc = (service_factory or make_upload_service)(settings)
+            svc = (service_factory or make_upload_service)(settings, access.workspace)
             return svc.upload_bytes(path, body, mime_type, actor)
 
         try:
@@ -278,8 +280,8 @@ def register_upload_tool(
 def register_delete_tools(
     server: MCPServer[Any],
     settings: Settings,
-    require_write: Callable[[], AccessToken],
-    catalog_factory: Callable[[], Catalog] | None = None,
+    require_write: Callable[[], CallerToken],
+    catalog_factory: Callable[[str], Catalog] | None = None,
 ) -> None:
     """Soft delete and restore (D-029). Nothing is erased: versions and stored bytes stay."""
 
@@ -294,7 +296,9 @@ def register_delete_tools(
     async def delete_file(doc_id: DocId) -> dict[str, Any]:
         access = require_write()
         catalog = catalog_factory or make_catalog_factory(settings)
-        card = await _run(lambda: catalog().set_deleted(doc_id, access.subject or "unknown", True))
+        card = await _run(
+            lambda: catalog(access.workspace).set_deleted(doc_id, access.subject or "unknown", True)
+        )
         await anyio.to_thread.run_sync(lambda: sync_deleted_flag(settings, doc_id, True))
         return card.model_dump(mode="json")
 
@@ -309,25 +313,27 @@ def register_delete_tools(
     async def restore_file(doc_id: DocId) -> dict[str, Any]:
         access = require_write()
         catalog = catalog_factory or make_catalog_factory(settings)
-        card = await _run(lambda: catalog().set_deleted(doc_id, access.subject or "unknown", False))
+        card = await _run(
+            lambda: catalog(access.workspace).set_deleted(
+                doc_id, access.subject or "unknown", False
+            )
+        )
         await anyio.to_thread.run_sync(lambda: sync_deleted_flag(settings, doc_id, False))
         threading.Thread(target=wake_worker, args=(settings,), daemon=True).start()
         return card.model_dump(mode="json")
 
 
-def make_download(settings: Settings) -> Callable[[str, int | None], DownloadLink]:
-    """`(doc_id, version) -> DownloadLink`, shared by the MCP tool and REST (D-042)."""
+def make_download(settings: Settings) -> Callable[[str, str, int | None], DownloadLink]:
+    """`(workspace, doc_id, version) -> DownloadLink`, shared by the MCP tool and REST (D-042)."""
 
-    def download(doc_id: str, version: int | None) -> DownloadLink:
+    def download(workspace: str, doc_id: str, version: int | None) -> DownloadLink:
         if settings.database_url is None:
             raise ToolError("the file catalog is not configured on this server")
         try:
             blobs = _blob_store(settings)
         except RuntimeError as exc:
             raise ToolError("file storage is not configured on this server") from exc
-        target = find_download(
-            settings.database_url.get_secret_value(), DEFAULT_WORKSPACE, doc_id, version
-        )
+        target = find_download(settings.database_url.get_secret_value(), workspace, doc_id, version)
         return make_link(blobs.presign_get, target)
 
     return download
@@ -336,8 +342,8 @@ def make_download(settings: Settings) -> Callable[[str, int | None], DownloadLin
 def register_download_tool(
     server: MCPServer[Any],
     settings: Settings,
-    require_read: Callable[[], object],
-    download: Callable[[str, int | None], DownloadLink] | None = None,
+    require_read: Callable[[], CallerToken],
+    download: Callable[[str, str, int | None], DownloadLink] | None = None,
 ) -> None:
     get_link = download or make_download(settings)
 
@@ -356,6 +362,6 @@ def register_download_tool(
         doc_id: DocId,
         version: Annotated[int | None, Field(ge=1, le=2**31 - 1)] = None,
     ) -> dict[str, Any]:
-        require_read()
-        link = await _run(lambda: get_link(doc_id, version))
+        ws = require_read().workspace
+        link = await _run(lambda: get_link(ws, doc_id, version))
         return link.model_dump(mode="json")

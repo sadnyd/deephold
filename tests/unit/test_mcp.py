@@ -12,10 +12,13 @@ from fastapi.testclient import TestClient
 from mcp.server.auth.provider import AccessToken
 from pydantic import SecretStr
 
+import api.caller
 import api.main
 import api.mcp_server
+from api.caller import CallerToken, require_caller
 from api.mcp_server import READ, WorkOSTokenVerifier, require_scope, scopes_for
 from shared.config import Settings
+from shared.users import User
 
 ISSUER = "https://example.authkit.app"
 BASE = "https://api.test"
@@ -45,19 +48,29 @@ def make_token(**overrides: Any) -> str:
     return jwt.encode(claims, PRIVATE_KEY, algorithm="RS256")
 
 
-READERS = frozenset({"user_123"})
+class FakeUsers:
+    """In-memory user directory: `rows` maps user_id to a User; unknown users are waitlisted."""
+
+    def __init__(self, *users: User) -> None:
+        self.rows = {u.user_id: u for u in users}
+        self.calls: list[tuple[str, str | None]] = []
+
+    def resolve(self, user_id: str, email: str | None) -> User:
+        self.calls.append((user_id, email))
+        return self.rows.get(user_id) or User(user_id, "w_aaaaaaaaaaaa", "writer", "waiting", "x")
 
 
-def verifier(
-    readers: frozenset[str] = READERS, writers: frozenset[str] = frozenset()
-) -> WorkOSTokenVerifier:
-    return WorkOSTokenVerifier(ISSUER, RESOURCE, readers, writers, jwks_client=FakeJWKS())  # type: ignore[arg-type]
+READER = User("user_123", "w_0123456789ab", "reader", "active", "auto")
+WRITER = User("user_123", "w_0123456789ab", "writer", "active", "auto")
 
 
-def verify(
-    token: str, readers: frozenset[str] = READERS, writers: frozenset[str] = frozenset()
-) -> AccessToken | None:
-    return asyncio.run(verifier(readers, writers).verify_token(token))
+def verifier(users: Any = None) -> WorkOSTokenVerifier:
+    users = FakeUsers(READER) if users is None else users
+    return WorkOSTokenVerifier(ISSUER, RESOURCE, users, jwks_client=FakeJWKS())  # type: ignore[arg-type]
+
+
+def verify(token: str, users: Any = None) -> CallerToken | None:
+    return asyncio.run(verifier(users).verify_token(token))
 
 
 # --- token verification ------------------------------------------------------------------------
@@ -70,10 +83,12 @@ def test_valid_token_gets_read_scope_only() -> None:
     assert access.client_id == "client_abc"
     assert access.scopes == [READ]
     assert access.resource == RESOURCE
+    assert access.workspace == "w_0123456789ab"
+    assert access.access == "active"
 
 
-def test_writer_subject_gets_all_scopes() -> None:
-    access = verify(make_token(), readers=frozenset(), writers=frozenset({"user_123"}))
+def test_writer_gets_all_scopes() -> None:
+    access = verify(make_token(), FakeUsers(WRITER))
     assert access is not None
     assert access.scopes == ["read", "write", "metadata:write"]
 
@@ -89,7 +104,9 @@ def test_writer_subject_gets_all_scopes() -> None:
     ],
 )
 def test_bad_tokens_are_rejected(overrides: dict[str, Any]) -> None:
-    assert verify(make_token(**overrides)) is None
+    users = FakeUsers(READER)
+    assert verify(make_token(**overrides), users) is None
+    assert users.calls == []  # no admission for a token that failed verification
 
 
 def test_token_signed_by_another_key_is_rejected() -> None:
@@ -112,19 +129,45 @@ def test_hs256_token_is_rejected() -> None:
 
 
 def test_scopes_for() -> None:
-    readers, writers = frozenset({"r"}), frozenset({"w"})
-    assert scopes_for("r", readers, writers) == ["read"]
-    assert scopes_for("w", readers, writers) == ["read", "write", "metadata:write"]
-    assert scopes_for("x", readers, writers) is None
+    assert scopes_for(READER) == ["read"]
+    assert scopes_for(WRITER) == ["read", "write", "metadata:write"]
+    for status in ("waiting", "removed"):
+        assert scopes_for(User("u", "w", "writer", status, "auto")) == []  # type: ignore[arg-type]
 
 
-def test_valid_token_for_unlisted_user_is_rejected() -> None:
-    # A real AuthKit user who is not on the allowlist (D-021).
-    assert verify(make_token(sub="user_stranger")) is None
+def test_waiting_user_is_signed_in_without_scopes_or_workspace() -> None:
+    # A real AuthKit user with no seat (D-043): accepted, so `ping` can explain, but no access.
+    access = verify(make_token(sub="user_stranger"))
+    assert access is not None
+    assert access.access == "waiting"
+    assert access.scopes == []
+    assert access.workspace == ""
 
 
-def test_empty_allowlist_refuses_everyone() -> None:
-    assert verify(make_token(), readers=frozenset(), writers=frozenset()) is None
+def test_removed_user_is_rejected() -> None:
+    removed = User("user_123", "w_0123456789ab", "writer", "removed", "auto")
+    assert verify(make_token(), FakeUsers(removed)) is None
+
+
+def test_no_user_directory_refuses_everyone() -> None:
+    v = WorkOSTokenVerifier(ISSUER, RESOURCE, None, jwks_client=FakeJWKS())  # type: ignore[arg-type]
+    assert asyncio.run(v.verify_token(make_token())) is None
+
+
+def test_user_directory_error_is_not_a_401() -> None:
+    class Broken:
+        def resolve(self, user_id: str, email: str | None) -> User:
+            raise ConnectionError("neon down")
+
+    with pytest.raises(ConnectionError):
+        verify(make_token(), Broken())
+
+
+def test_email_claim_is_passed_on() -> None:
+    users = FakeUsers(READER)
+    verify(make_token(email="a@example.com"), users)
+    verify(make_token(email=5), users)
+    assert users.calls == [("user_123", "a@example.com"), ("user_123", None)]
 
 
 def test_alg_none_token_is_rejected() -> None:
@@ -136,15 +179,42 @@ def test_alg_none_token_is_rejected() -> None:
     assert verify(unsigned) is None
 
 
+def caller(**overrides: Any) -> CallerToken:
+    values: dict[str, Any] = {
+        "token": "t",
+        "client_id": "c",
+        "scopes": [READ],
+        "subject": "user_123",
+        "workspace": "w_0123456789ab",
+        "role": "reader",
+        "access": "active",
+    }
+    values.update(overrides)
+    return CallerToken(**values)
+
+
 def test_require_scope_denies_missing_scope(monkeypatch: pytest.MonkeyPatch) -> None:
-    reader = AccessToken(token="t", client_id="c", scopes=[READ], subject="user_123")
-    monkeypatch.setattr(api.mcp_server, "get_access_token", lambda: reader)
+    reader = caller()
+    monkeypatch.setattr(api.caller, "get_access_token", lambda: reader)
     assert require_scope(READ) is reader
     with pytest.raises(PermissionError, match="write"):
         require_scope("write")
-    monkeypatch.setattr(api.mcp_server, "get_access_token", lambda: None)
+    monkeypatch.setattr(api.caller, "get_access_token", lambda: None)
     with pytest.raises(PermissionError):
         require_scope(READ)
+
+
+@pytest.mark.parametrize(
+    "token",
+    [
+        AccessToken(token="t", client_id="c", scopes=[READ], subject="user_123"),  # no workspace
+        caller(workspace=""),
+        caller(access="waiting"),
+    ],
+)
+def test_require_caller_fails_closed(token: AccessToken) -> None:
+    with pytest.raises(PermissionError):
+        require_caller(token, READ)
 
 
 # --- HTTP surface --------------------------------------------------------------------------------
@@ -246,15 +316,8 @@ def _rpc(client: TestClient, token: str, method: str, params: dict[str, Any], ri
 
 
 def test_ping_over_mcp_with_valid_token(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def accept(self: WorkOSTokenVerifier, token: str) -> AccessToken | None:
-        return AccessToken(
-            token=token,
-            client_id="client_abc",
-            scopes=[READ],
-            expires_at=int(time.time()) + 300,
-            resource=RESOURCE,
-            subject="user_123",
-        )
+    async def accept(self: WorkOSTokenVerifier, token: str) -> CallerToken | None:
+        return caller(token=token, client_id="client_abc", resource=RESOURCE)
 
     monkeypatch.setattr(api.mcp_server.WorkOSTokenVerifier, "verify_token", accept)
     with TestClient(api.main.create_app(mcp_settings())) as client:
@@ -288,4 +351,25 @@ def test_ping_over_mcp_with_valid_token(monkeypatch: pytest.MonkeyPatch) -> None
     payload = result.get("structuredContent") or {}
     assert payload["caller"]["user_id"] == "user_123"
     assert payload["caller"]["scopes"] == ["read"]
+    assert payload["caller"]["access"] == "active" and payload["caller"]["role"] == "reader"
     assert payload["server"]["commit"] == "abc123"
+
+
+def test_ping_tells_a_waiting_user(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def waiting(self: WorkOSTokenVerifier, token: str) -> CallerToken | None:
+        return caller(token=token, scopes=[], workspace="", access="waiting", resource=RESOURCE)
+
+    monkeypatch.setattr(api.mcp_server.WorkOSTokenVerifier, "verify_token", waiting)
+    with TestClient(api.main.create_app(mcp_settings())) as client:
+        init = {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {"name": "test", "version": "0"},
+        }
+        _rpc(client, "good", "initialize", init, 1)
+        ping = _rpc(client, "good", "tools/call", {"name": "ping", "arguments": {}}, 2)
+        listing = _rpc(client, "good", "tools/call", {"name": "list_files", "arguments": {}}, 3)
+    payload = ping.get("structuredContent") or {}
+    assert payload["caller"]["access"] == "waiting"
+    assert "owner" in payload["caller"]["note"]
+    assert listing.get("isError") is True

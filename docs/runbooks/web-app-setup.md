@@ -2,8 +2,8 @@
 
 The upload page now also runs as a static site on **Vercel** (`web/`). Signed-in users can upload and
 see every stored file (path, version, processing status, size, last update; fuzzy search; deleted
-files on request). It signs in through the same WorkOS AuthKit and allowlist as MCP (D-021, D-026):
-`MCP_WRITER_SUBJECTS` can upload and list, `MCP_READER_SUBJECTS` can list only.
+files on request). It signs in through the same WorkOS AuthKit and users as MCP (D-026, D-043):
+writers can upload and list, readers can list only, each in their own workspace.
 
 Do the steps in order. Nothing here is a secret.
 

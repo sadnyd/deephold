@@ -24,11 +24,14 @@ services:
         value: https://deephold-api-dev.onrender.com
       - key: AUTHKIT_DOMAIN
         value: artistic-peacock-83-staging.authkit.app  # WorkOS staging; not a secret
-      # Allowlist of WorkOS user ids (D-021); opaque ids, not secrets. Comma-separated.
-      - key: MCP_READER_SUBJECTS
-        value: ""
-      - key: MCP_WRITER_SUBJECTS
+      # Users (D-043): the owner (WorkOS user id, not a secret) keeps workspace `default`. The
+      # first AUTO_ADMIT_LIMIT other sign-ins get access automatically; then manual adds only.
+      - key: OWNER_USER_ID
         value: user_01M8R6W7SPCT6F3G2CY4WTYAPZ
+      - key: AUTO_ADMIT_LIMIT
+        value: "5"
+      - key: MAX_USERS
+        value: "10"
       # Hosted web app origin (D-035), e.g. https://deephold.vercel.app; empty = no CORS.
       - key: WEB_APP_URL
         value: ""

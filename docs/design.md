@@ -109,7 +109,9 @@ String form `d_812@3/slide:7/b:2#140-388`. Units: `page:N`, `slide:N`, `sheet:N`
   "dense_vec": "[...]", "sparse_vec": "{...}", "embed_model": "voyage-4-lite@1" }
 ```
 
-**Core tables:** `documents`, `document_versions`, `units`, `blocks`, `chunks`, `tags`, `document_tags`, `chunk_tags`, `entities`, `chunk_entities`, `structured_tables`, `ingestion_jobs`.
+**Core tables:** `documents`, `document_versions`, `units`, `blocks`, `chunks`, `tags`, `document_tags`, `chunk_tags`, `entities`, `chunk_entities`, `structured_tables`, `ingestion_jobs`, `users`, `user_events`.
+
+**Users and workspaces (D-043):** each user (WorkOS id) has one row in `users` with a role (`writer` / `reader`), a status (`active` / `waiting` / `removed`) and a private `workspace_id`; the owner keeps `default`. Every tool and REST route works in the caller's workspace only, and another workspace's file answers "not found". Admission: the first 5 sign-ins ever are automatic, then manual adds through `/internal/users` (`docs/runbooks/manage-users.md`).
 
 ## Indexes
 
@@ -198,7 +200,7 @@ String form `d_812@3/slide:7/b:2#140-388`. Units: `page:N`, `slide:N`, `sheet:N`
 
 - **Versioning:** re-upload to same path = new version; search defaults to `latest`.
 - **Reprocessing:** outputs record parser/tagger/embedder versions; a change triggers background re-index from raw blobs.
-- **Access control:** workspaces isolate data; OAuth or scoped keys; permission filters added server-side to every query.
+- **Access control:** workspaces isolate data — one private workspace per user (D-043); OAuth (WorkOS AuthKit); permission filters added server-side to every query.
 - **Audit:** every tool call logged with agent, query, scope, locators returned.
 - **Observability:** queue depth, time per stage, failure rate per file type, tool latency.
 - **Evaluation:** golden question set with known locators; recall@k per mode; tag accuracy sampling; re-run on any model/parser change.

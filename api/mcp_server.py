@@ -4,8 +4,10 @@
   (`/.well-known/oauth-protected-resource/mcp`, served by the SDK) and sign in in the browser.
 - We are the resource server: every request needs a bearer JWT that AuthKit signed (JWKS), with
   our issuer, our `/mcp` URL as audience (RFC 8707 resource indicator) and an unexpired `exp`.
-- Access is an allowlist (D-021): a valid AuthKit token is not enough; its `sub` must be listed in
-  MCP_READER_SUBJECTS or MCP_WRITER_SUBJECTS. Empty lists refuse everyone (fail closed).
+- Access comes from the Neon `users` table (D-043, replaces the D-021 env allowlist): a valid
+  AuthKit token is resolved to a user row, admitting new users while automatic seats last.
+  Active users get their role's scopes and their own workspace; `waiting` users are signed in with
+  no scopes (`ping` tells them); removed users are refused. No database: everyone is refused.
 - Scopes are granted here, not by AuthKit, which has no custom OAuth scopes (D-020): readers get
   `read`; writers get `read`, `write` and `metadata:write`.
 - Stateless HTTP with JSON responses: no session state, so Render restarts and sleep are harmless.
@@ -19,12 +21,12 @@ from typing import Any
 import anyio
 import jwt
 from mcp.server.auth.middleware.auth_context import get_access_token
-from mcp.server.auth.provider import AccessToken
 from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.applications import Starlette
 
+from api.caller import ALL_SCOPES, METADATA_WRITE, READ, WRITE, CallerToken, require_scope
 from api.file_tools import (
     register_delete_tools,
     register_download_tool,
@@ -34,26 +36,18 @@ from api.file_tools import (
 from api.search_tools import register_search_tools
 from shared import __version__
 from shared.config import Settings
+from shared.users import PostgresUsers, User, UserDirectory
 
 log = logging.getLogger("mcp.auth")
 
-READ, WRITE, METADATA_WRITE = "read", "write", "metadata:write"
-ALL_SCOPES = [READ, WRITE, METADATA_WRITE]
+__all__ = ["METADATA_WRITE", "READ", "WRITE", "CallerToken", "require_scope"]
 
 
-def parse_subjects(value: str) -> frozenset[str]:
-    return frozenset(s.strip() for s in value.split(",") if s.strip())
-
-
-def scopes_for(
-    subject: str, reader_subjects: frozenset[str], writer_subjects: frozenset[str]
-) -> list[str] | None:
-    """Scopes for a verified subject, or None if the subject is not on the allowlist."""
-    if subject in writer_subjects:
-        return list(ALL_SCOPES)
-    if subject in reader_subjects:
-        return [READ]
-    return None
+def scopes_for(user: User) -> list[str]:
+    """Scopes for a resolved user: none unless active."""
+    if user.status != "active":
+        return []
+    return list(ALL_SCOPES) if user.role == "writer" else [READ]
 
 
 class WorkOSTokenVerifier:
@@ -63,14 +57,12 @@ class WorkOSTokenVerifier:
         self,
         issuer: str,
         audience: str,
-        reader_subjects: frozenset[str],
-        writer_subjects: frozenset[str],
+        users: UserDirectory | None,
         jwks_client: jwt.PyJWKClient | None = None,
     ) -> None:
         self.issuer = issuer
         self.audience = audience
-        self.reader_subjects = reader_subjects
-        self.writer_subjects = writer_subjects
+        self.users = users
         self._jwks = jwks_client or jwt.PyJWKClient(
             f"{issuer}/oauth2/jwks", cache_keys=True, lifespan=3600, timeout=10
         )
@@ -88,7 +80,7 @@ class WorkOSTokenVerifier:
         )
         return claims
 
-    async def verify_token(self, token: str) -> AccessToken | None:
+    async def verify_token(self, token: str) -> CallerToken | None:
         try:
             claims = await anyio.to_thread.run_sync(self._decode, token)
         except Exception as exc:  # invalid signature, issuer, audience, expiry, JWKS fetch …
@@ -100,17 +92,30 @@ class WorkOSTokenVerifier:
             log.warning("token rejected", extra={"fields": {"reason": "ai_agent_subject"}})
             return None
         subject = str(claims["sub"])
-        scopes = scopes_for(subject, self.reader_subjects, self.writer_subjects)
-        if scopes is None:
-            log.warning("token rejected", extra={"fields": {"reason": "subject_not_allowed"}})
+        if self.users is None:
+            log.warning("token rejected", extra={"fields": {"reason": "no_user_directory"}})
             return None
-        return AccessToken(
+        email = claims.get("email")
+        users = self.users
+        # A database error propagates (500/503), not None: a 401 would send clients into a
+        # sign-in loop while Neon is briefly unreachable.
+        user = await anyio.to_thread.run_sync(
+            lambda: users.resolve(subject, email if isinstance(email, str) else None)
+        )
+        if user.status == "removed":
+            log.warning("token rejected", extra={"fields": {"reason": "user_removed"}})
+            return None
+        active = user.status == "active"
+        return CallerToken(
             token=token,
             client_id=str(claims.get("client_id") or claims.get("azp") or "unknown"),
-            scopes=scopes,
+            scopes=scopes_for(user),
             expires_at=int(claims["exp"]),
             resource=self.audience,
             subject=subject,
+            workspace=user.workspace if active else "",
+            role=user.role,
+            access="active" if active else "waiting",
         )
 
 
@@ -131,20 +136,28 @@ def mcp_config(settings: Settings) -> McpConfig | None:
     )
 
 
-def require_scope(scope: str) -> AccessToken:
-    token = get_access_token()
-    if token is None or scope not in token.scopes:
-        raise PermissionError(f"this tool needs the '{scope}' scope")
-    return token
+def make_verifier(
+    settings: Settings, config: McpConfig, users: UserDirectory | None = None
+) -> WorkOSTokenVerifier:
+    """One verifier for `/mcp` and the REST API (same tokens, users and scopes)."""
+    return WorkOSTokenVerifier(config.issuer, config.resource_url, users or make_users(settings))
 
 
-def make_verifier(settings: Settings, config: McpConfig) -> WorkOSTokenVerifier:
-    """One verifier for `/mcp` and the REST upload API (same tokens, allowlist and scopes)."""
-    return WorkOSTokenVerifier(
-        config.issuer,
-        config.resource_url,
-        parse_subjects(settings.mcp_reader_subjects),
-        parse_subjects(settings.mcp_writer_subjects),
+def make_users(settings: Settings) -> PostgresUsers | None:
+    """None without a database or without `OWNER_USER_ID`: the verifier then refuses everyone
+    (fail closed). Without an owner, the owner's first sign-in would be auto-admitted into a new
+    workspace and lose `default` for good (review L2)."""
+    if settings.database_url is None:
+        return None
+    if not settings.owner_user_id:
+        log.error("OWNER_USER_ID is not set: every sign-in is refused")
+        return None
+    return PostgresUsers(
+        settings.database_url.get_secret_value(),
+        settings.owner_user_id,
+        settings.auto_admit_limit,
+        settings.max_users,
+        settings.new_user_role,
     )
 
 
@@ -187,13 +200,25 @@ def build_mcp(
         ),
     )
     def ping() -> dict[str, Any]:
-        token = require_scope(READ)
+        # No scope needed: a signed-in user who is still waiting for access learns it here.
+        token = get_access_token()
+        if not isinstance(token, CallerToken):
+            raise PermissionError("not signed in")
+        caller: dict[str, Any] = {
+            "user_id": token.subject,
+            "client_id": token.client_id,
+            "scopes": token.scopes,
+            "access": token.access,
+        }
+        if token.access == "active":
+            caller["role"] = token.role
+        else:
+            caller["note"] = (
+                "You are signed in but do not have access yet: all automatic seats are taken. "
+                "Ask the owner of this Deephold server to add you, quoting your user_id."
+            )
         return {
-            "caller": {
-                "user_id": token.subject,
-                "client_id": token.client_id,
-                "scopes": token.scopes,
-            },
+            "caller": caller,
             "server": {
                 "status": "ok",
                 "service": "api",

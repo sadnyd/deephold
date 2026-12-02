@@ -10,6 +10,8 @@ Phase 3: upload API at `/v1/uploads` and soft delete/restore at `/v1/files` (sam
 (`api/upload_page.py`, D-026).
 Hosted web app (D-035): CORS for exactly `WEB_APP_URL`'s origin (bearer tokens, no cookies),
 `GET /v1/files` to list the catalog, and its code exchange through `/upload/oauth/token`.
+Users (D-043): `/internal/users` (internal token) to list, add, approve, restore, re-role and
+remove users; every other route works in the caller's own workspace.
 """
 
 import time
@@ -24,13 +26,13 @@ from fastapi.responses import JSONResponse
 
 from api.body_limit import BodyLimitMiddleware, mcp_body_limit
 from api.files_api import files_router
-from api.mcp_server import McpConfig, build_mcp, make_verifier, mcp_config
+from api.mcp_server import McpConfig, build_mcp, make_users, make_verifier, mcp_config
 from api.upload_page import upload_page_router, web_client
 from api.upload_service import wake_worker
 from api.uploads_api import upload_router
+from api.users_api import users_router
 from shared import __version__
 from shared.auth import make_internal_token_check
-from shared.catalog import DEFAULT_WORKSPACE
 from shared.config import Settings, get_settings
 from shared.deep import deep_health_response
 from shared.health import API_SERVICES, NotConfiguredError, service_checks
@@ -113,7 +115,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(SERVICE, settings.log_level)
     config = mcp_config(settings)
-    verifier = make_verifier(settings, config) if config else None
+    # One user directory for the verifier and the admin routes, so admin changes clear its cache.
+    users = make_users(settings)
+    verifier = make_verifier(settings, config, users) if config else None
     mcp = build_mcp(settings, config, verifier) if config else None
 
     @asynccontextmanager
@@ -168,11 +172,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if settings.database_url is None:
             return JSONResponse({"error": "catalog not configured"}, status_code=503)
         try:
-            result = reprocess(settings.database_url.get_secret_value(), DEFAULT_WORKSPACE, req)
+            result = reprocess(settings.database_url.get_secret_value(), req.workspace, req)
         except ReprocessError as exc:
             return JSONResponse({"error": str(exc)}, status_code=exc.status)
         wake_worker(settings)
         return JSONResponse(result.model_dump(), status_code=202)
+
+    app.include_router(users_router(users, require_token))
 
     if config is None or mcp is None:
 
