@@ -15,7 +15,9 @@ import pytest
 from evals.run import Question, evaluate, is_correct, load_golden, report, resolve
 from shared.catalog import DEFAULT_WORKSPACE, Catalog
 from shared.config import Settings
+from shared.locator import Locator
 from shared.models import Scope
+from shared.parsed import ParsedReader
 from shared.search import SearchService
 
 pytestmark = pytest.mark.exit
@@ -57,7 +59,8 @@ def golden() -> dict[str, Any]:
     assert not unresolved, f"golden answers not found in parsed text: {unresolved}"
     # Wait for Voyage's rate limit instead of falling back to BM25-only results.
     service = make_search_factory(SETTINGS, query_wait_s=120)(DEFAULT_WORKSPACE)
-    return {"service": service, "questions": questions, "catalog": catalog}
+    reader = ParsedReader(url, DEFAULT_WORKSPACE)
+    return {"service": service, "questions": questions, "catalog": catalog, "reader": reader}
 
 
 @needs_all
@@ -86,6 +89,23 @@ def test_single_file_scope_never_leaks(golden: dict[str, Any]) -> None:
         assert all(h.doc_id == q.doc_id for h in own), q.id
     typed = service.semantic("supplier lead time", scope=Scope(types=["xlsx"]), top_k=10).hits
     assert typed and all(h.type == "xlsx" for h in typed)
+
+
+@needs_all
+def test_hit_locator_reads_the_whole_passage(golden: dict[str, Any]) -> None:
+    """#18 / D-044: `read` on a hit's locator returns every block the hit covers."""
+    service: SearchService = golden["service"]
+    reader: ParsedReader = golden["reader"]
+    runs = 0
+    for q in golden["questions"][:8]:
+        for h in service.semantic(q.question, mode="sparse", top_k=10).hits:
+            assert h.blocks, h.locator
+            first, last = h.blocks
+            out = reader.read(Locator.parse(h.locator), "block", 0, 20000)
+            got = [Locator.parse(b.locator).block_no for b in out.blocks]
+            assert got == list(range(first, last + 1)), (h.locator, got)
+            runs += last > first
+    assert runs, "no multi-block hit seen; the check proved nothing"
 
 
 @needs_all

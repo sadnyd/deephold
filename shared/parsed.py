@@ -313,7 +313,7 @@ class ParsedReader:
                     "try again shortly"
                 )
             key: dict[str, Any] = {"doc": t.src_doc, "ver": t.src_version}
-            lo, hi, expand = self._range(cur, key, locator, expand)
+            lo, hi, expand, unit_ord = self._range(cur, key, locator, expand)
             if lo is None or hi is None:
                 return assemble([], t, expand, max_tokens, None)
             cur.execute(
@@ -324,12 +324,20 @@ class ParsedReader:
                   ON u.doc_id = b.doc_id AND u.version = b.version AND u.ord = b.unit_ord
                 WHERE b.doc_id = %(doc)s AND b.version = %(ver)s
                   AND b.seq BETWEEN %(lo)s AND %(hi)s
+                  -- A unit's seqs can interleave with another's (the parser may return to an
+                  -- earlier page), so block and unit reads keep to their unit; `window`
+                  -- neighbours outside the range may come from any unit.
+                  AND (%(ord)s::int IS NULL OR b.unit_ord = %(ord)s
+                       OR b.seq < %(core_lo)s OR b.seq > %(core_hi)s)
                 ORDER BY b.seq LIMIT %(cap)s
                 """,
                 {
                     **key,
                     "lo": max(1, lo - window, start_seq),
                     "hi": hi + window,
+                    "ord": unit_ord,
+                    "core_lo": lo,
+                    "core_hi": hi,
                     "cap": ROW_CAP + 1,  # one extra row tells us there is more
                 },
             )
@@ -341,8 +349,9 @@ class ParsedReader:
 
     def _range(
         self, cur: Any, key: dict[str, Any], loc: Locator, expand: Expand
-    ) -> tuple[int | None, int | None, Expand]:
-        """The [lo, hi] block seq range to return, and the effective expand."""
+    ) -> tuple[int | None, int | None, Expand, int | None]:
+        """The [lo, hi] block seq range to return, the effective expand, and the unit ord the
+        range must stay in (`block` and `unit` reads; None when it may cross units)."""
         if loc.unit is None:
             expand = "doc"
         elif loc.block is None and expand == "block":
@@ -354,7 +363,7 @@ class ParsedReader:
                 key,
             )
             r = cur.fetchone()
-            return r["lo"], r["hi"], expand
+            return r["lo"], r["hi"], expand, None
         cur.execute(
             """
             SELECT ord, kind, meta,
@@ -379,15 +388,26 @@ class ParsedReader:
             block = cur.fetchone()
             if block is None:
                 raise ReadError(f"{loc.unit} has no block {loc.block}")
+        last_seq = block["seq"] if block is not None else None
+        if block is not None and loc.block_last != loc.block_no:
+            cur.execute(
+                "SELECT seq FROM blocks WHERE doc_id = %(doc)s AND version = %(ver)s"
+                " AND unit_ord = %(ord)s AND block_no = %(no)s",
+                {**key, "ord": unit["ord"], "no": loc.block_last},
+            )
+            last = cur.fetchone()
+            if last is None:
+                raise ReadError(f"{loc.unit} has no block b:{loc.block_last}")
+            last_seq = last["seq"]
         if expand == "block" and block is not None:
-            return block["seq"], block["seq"], expand
+            return block["seq"], last_seq, expand, unit["ord"]
         if expand == "unit":
-            return unit["lo"], unit["hi"], expand
+            return unit["lo"], unit["hi"], expand, unit["ord"]
         # expand == "section"
         if unit["kind"] == "slide":
             section = (unit["meta"] or {}).get("ppt_section")
             if not section:
-                return unit["lo"], unit["hi"], expand
+                return unit["lo"], unit["hi"], expand, unit["ord"]
             cur.execute(
                 """
                 SELECT min(b.seq) AS lo, max(b.seq) AS hi
@@ -399,10 +419,10 @@ class ParsedReader:
                 {**key, "section": section},
             )
             r = cur.fetchone()
-            return r["lo"], r["hi"], expand
+            return r["lo"], r["hi"], expand, None
         anchor = block["seq"] if block is not None else unit["lo"]
         if anchor is None:  # a unit with no blocks
-            return None, None, expand
+            return None, None, expand, None
         cur.execute(
             """
             SELECT h.seq, h.level FROM blocks a JOIN blocks h
@@ -413,7 +433,7 @@ class ParsedReader:
         )
         heading = cur.fetchone()
         if heading is None:  # no governing heading (sheets, headless pages, preamble): the unit
-            return unit["lo"], unit["hi"], expand
+            return unit["lo"], unit["hi"], expand, unit["ord"]
         cur.execute(
             """
             SELECT coalesce(
@@ -425,4 +445,4 @@ class ParsedReader:
             """,
             {**key, "hseq": heading["seq"], "hlevel": heading["level"]},
         )
-        return heading["seq"], cur.fetchone()["hi"], expand
+        return heading["seq"], cur.fetchone()["hi"], expand, None
