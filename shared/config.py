@@ -35,8 +35,8 @@ class Settings(BaseSettings):
     # workspace; after that, sign-ins wait until added by hand (`/internal/users`). MAX_USERS caps
     # active users, owner included, for free-tier quotas.
     owner_user_id: str | None = None
-    auto_admit_limit: int = Field(default=5, ge=0, le=50)
-    max_users: int = Field(default=10, ge=1, le=50)
+    auto_admit_limit: int = Field(default=15, ge=0, le=50)
+    max_users: int = Field(default=20, ge=1, le=50)
     new_user_role: Literal["writer", "reader"] = "writer"
     # Hosted upload web app (D-035), e.g. https://deephold.vercel.app. Its origin is the only one
     # allowed cross-origin (CORS) and its `/` the only extra OAuth redirect the token pass-through

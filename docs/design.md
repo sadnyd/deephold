@@ -115,7 +115,7 @@ String form `d_812@3/slide:7/b:2#140-388` (doc ids are `d_` + 16 hex in practice
 
 **Core tables:** built — `documents`, `document_versions`, `ingestion_jobs`, `units`, `blocks`, `chunks`, `embedding_cache`, `llamaparse_usage`, `users`, `user_events`; planned — `tags`, `document_tags`, `chunk_tags` (Phase 6), `entities`, `chunk_entities`, `structured_tables` (Phase 7).
 
-**Users and workspaces (D-043):** each user (WorkOS id) has one row in `users` with a role (`writer` / `reader`), a status (`active` / `waiting` / `removed`) and a private `workspace_id`; the owner keeps `default`. Every tool and REST route works in the caller's workspace only, and another workspace's file answers "not found". Admission: the first 5 sign-ins ever are automatic, then manual adds through `/internal/users` (`docs/runbooks/manage-users.md`).
+**Users and workspaces (D-043):** each user (WorkOS id) has one row in `users` with a role (`writer` / `reader`), a status (`active` / `waiting` / `removed`) and a private `workspace_id`; the owner keeps `default`. Every tool and REST route works in the caller's workspace only, and another workspace's file answers "not found". Admission: the first 15 sign-ins ever are automatic (D-046), then manual adds through `/internal/users` (`docs/runbooks/manage-users.md`).
 
 ## Indexes
 

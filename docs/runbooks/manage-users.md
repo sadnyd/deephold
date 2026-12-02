@@ -1,10 +1,10 @@
 # Managing users (D-043)
 
-Up to 5 people get access automatically the first time they sign in; each gets a **private
+Up to 15 people get access automatically the first time they sign in; each gets a **private
 workspace** (they see only their own files; you keep every file stored before D-043 in workspace
-`default`). After 5 automatic admissions, automatic access stops for good — even if you remove
+`default`). After 15 automatic admissions, automatic access stops for good — even if you remove
 someone. New sign-ins then wait (signed in, no access; `ping` tells them to ask you) until you add
-them. At most `MAX_USERS` (10) people, you included, have access at once.
+them. At most `MAX_USERS` (20) people, you included, have access at once.
 
 Removing someone takes their access away within about 30 seconds. Their files are kept, untouched;
 restoring them gives the same files back.
@@ -58,7 +58,7 @@ python3 scripts/users.py role user_01ABC... reader
 
 | Message | Meaning |
 | --- | --- |
-| `all 10 seats are in use; remove someone first` | `MAX_USERS` reached; remove someone or raise `MAX_USERS` in `render.yaml` (free-tier quotas are shared by everyone) |
+| `all 20 seats are in use; remove someone first` | `MAX_USERS` reached; remove someone or raise `MAX_USERS` in `render.yaml` (free-tier quotas are shared by everyone) |
 | `this user already has access` | Nothing to do |
 | `the owner cannot be removed` / `is always a writer` | Protects you from locking yourself out |
 | `no such user` | They have never signed in and were never added — check the id |
@@ -82,6 +82,6 @@ it is a hand edit of the `users` table.
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `OWNER_USER_ID` | your WorkOS id | Owns workspace `default`; cannot be removed |
-| `AUTO_ADMIT_LIMIT` | 5 | Automatic admissions, ever |
-| `MAX_USERS` | 10 | Active users at once, owner included |
+| `AUTO_ADMIT_LIMIT` | 15 | Automatic admissions, ever |
+| `MAX_USERS` | 20 | Active users at once, owner included |
 | `NEW_USER_ROLE` | writer | Role for automatic admissions |
