@@ -13,7 +13,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
-from shared.catalog import DEFAULT_WORKSPACE, STATEMENT_TIMEOUT_MS
+from shared.catalog import STATEMENT_TIMEOUT_MS
 from shared.db import transaction
 from shared.locator import Locator
 from shared.scope import ScopeError
@@ -159,7 +159,7 @@ def assemble(
 
 
 class ParsedReader:
-    def __init__(self, database_url: str, workspace: str = DEFAULT_WORKSPACE) -> None:
+    def __init__(self, database_url: str, workspace: str) -> None:
         self._url = database_url
         self.workspace = workspace
 

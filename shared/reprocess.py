@@ -54,6 +54,8 @@ class ReprocessRequest(BaseModel):
     doc_id: str = Field(pattern=r"^d_[0-9a-f]{16}$")
     version: int | None = Field(default=None, ge=1, le=2**31 - 1)  # latest when omitted
     from_stage: Stage = "parse"
+    # The owner's workspace unless given (D-043); a doc in another workspace is "not found".
+    workspace: str = Field(default="default", pattern=r"^(default|w_[0-9a-f]{12})$")
 
 
 class ReprocessResult(BaseModel):

@@ -7,6 +7,7 @@ Short, current state only. History lives in git, `CHANGELOG.md` and `docs/phases
 - **Current phase:** 5 — chunk, index and search (Phases 0–4 done, D-016, D-019, D-025, D-034, D-039)
 - **Status:** Phase 4 done (`docs/phases/phase-4.md`). Phase 5 built on branch `phase-5` (276 unit tests; T3 review: nothing critical, 8 important fixed); not deployed — needs the [USER] keys first
 - **Blocked on:** nothing
+- **Side track (D-043, user request):** up to 5 users with private workspaces, first 5 auto-admitted (once), then manual add/remove via `/internal/users` + `scripts/users.py` / `manage-users` workflow, cap 10 — built on branch `multi-user` (stacked on `file-download`), 306 unit tests green, T3 review done (no high; fixes in); exit test `test_phase_5a.py` written, not run. Then [USER]: deploy, sign in first, turn on WorkOS self sign-up (`docs/runbooks/manage-users.md`)
 - **Side track (D-042, user request):** file download — MCP `download_file` + REST `GET /v1/files/{id}/download` (10-minute presigned B2 link, attachment only); branch `file-download`, unit-tested; check live after deploy
 - **Side track (D-035, user request):** hosted web app on Vercel (`web/`) with sign-in and a stored-files list; API `GET /v1/files` + CORS for `WEB_APP_URL`. Merged to `main` (PRs #8, #9); [USER] setup in `docs/runbooks/web-app-setup.md` (Vercel project, `WEB_APP_URL` on Render, B2 CORS); T3 auth review done (no high/medium, lows fixed); then a live sign-in check
 - **Next:** on approval: chunker + collections (parallel) → stage 5 → search tools → evals and exit test
@@ -28,7 +29,7 @@ Short, current state only. History lives in git, `CHANGELOG.md` and `docs/phases
 ## Parked (later phases — do not build yet)
 
 - Prod Render services (`deephold-api`, `deephold-worker`) + prod hooks/URLs: add before the first promotion (D-015).
-- User access control: 50-user cap + admin endpoint to toggle access (D-024) — Phase 9; admin UI after that. Until then, access stays the `render.yaml` allowlist (D-021).
+- User access: moved forward to mid-phase 5a (D-043). Still parked: admin UI, OAuth-based admin role, per-workspace upload quotas, hard purge of a removed user's workspace, deploy-api waiting for migration 0006.
 - Query-catalogue: numeric scope filters (Phase 6/8) and department/owner (Phase 6) accepted (D-023); email, HTML/VTT/SRT, images not now.
 - Scheduled job sweep: not now (D-033); revisit in Phase 9 or if a job sits queued over a day.
 - Clean-up of `pending_upload` versions that are never confirmed (and their B2 objects).

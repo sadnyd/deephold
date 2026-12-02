@@ -8,13 +8,13 @@ from urllib.parse import urlsplit
 
 import pytest
 from fastapi.testclient import TestClient
-from mcp.server.auth.provider import AccessToken
 from pydantic import SecretStr
 
 import api.file_tools
 import api.main
 import api.mcp_server
 import api.uploads_api
+from api.caller import CallerToken
 from api.mcp_server import ALL_SCOPES, READ, WorkOSTokenVerifier
 from shared.blobstore import BlobStore, PresignedPut, raw_key
 from shared.uploads import (
@@ -25,6 +25,7 @@ from shared.uploads import (
     UploadService,
     validate_path,
 )
+from tests.unit.helpers import WS
 from tests.unit.test_mcp import RESOURCE, _rpc, mcp_settings
 
 SHA = "a" * 64
@@ -206,16 +207,19 @@ def test_upload_bytes_hashes_stores_and_confirms() -> None:
 
 
 def _accept_with(scopes: list[str]) -> Callable[..., Any]:
-    async def accept(self: WorkOSTokenVerifier, token: str) -> AccessToken | None:
+    async def accept(self: WorkOSTokenVerifier, token: str) -> CallerToken | None:
         if token != "good":
             return None
-        return AccessToken(
+        return CallerToken(
             token=token,
             client_id="c",
             scopes=scopes,
             expires_at=int(time.time()) + 300,
             resource=RESOURCE,
             subject="user_123",
+            workspace=WS,
+            role="writer",
+            access="active",
         )
 
     return accept
@@ -228,7 +232,7 @@ def rest(monkeypatch: pytest.MonkeyPatch) -> Callable[[list[str], UploadService 
             api.mcp_server.WorkOSTokenVerifier, "verify_token", _accept_with(scopes)
         )
         if svc is not None:
-            monkeypatch.setattr(api.uploads_api, "make_upload_service", lambda _s: svc)
+            monkeypatch.setattr(api.uploads_api, "make_upload_service", lambda _s, _ws: svc)
         return TestClient(api.main.create_app(mcp_settings()))
 
     return make
@@ -288,7 +292,7 @@ def _mcp_upload(
 ) -> tuple[dict[str, Any], list[int]]:
     woke: list[int] = []
     monkeypatch.setattr(api.mcp_server.WorkOSTokenVerifier, "verify_token", _accept_with(scopes))
-    monkeypatch.setattr(api.file_tools, "make_upload_service", lambda _s: svc)
+    monkeypatch.setattr(api.file_tools, "make_upload_service", lambda _s, _ws: svc)
     monkeypatch.setattr(api.file_tools, "wake_worker", lambda _s: woke.append(1))
     with TestClient(api.main.create_app(mcp_settings(mcp_upload_max_bytes=16))) as client:
         _rpc(

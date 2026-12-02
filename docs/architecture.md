@@ -37,6 +37,7 @@ Seven core managed services plus one optional parser, each with a permanent free
 - **Upload:** API (Render) writes a catalog row in Neon, returns a presigned B2 PUT URL, writes a job row and wakes the worker.
 - **Ingestion:** the Render worker parses the raw file with Xberg (LlamaParse fallback), writes parsed output to B2, updates status and metadata in Neon, upserts vectors into Qdrant; calls Voyage, Groq and (optionally) LlamaParse.
 - **Query:** agents sign in through AuthKit, call `/mcp` with a bearer token; the server reads Neon (files, filters), Qdrant (ranked search) and B2 (exact text).
+- **Users (D-043):** the API resolves each verified sign-in to a Neon `users` row (role, private workspace); up to 5 automatic admissions, then the owner adds users through `/internal/users` (internal token; `scripts/users.py` or the `manage-users` workflow). All users share the free-tier quotas below; `MAX_USERS` (10) caps active users.
 
 ## Free-tier comparison by layer (chosen option first)
 

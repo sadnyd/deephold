@@ -10,6 +10,7 @@ from typing import Annotated, Any
 from mcp.server.mcpserver import MCPServer
 from pydantic import Field
 
+from api.caller import CallerToken
 from api.file_tools import Cursor, ScopeArg, TokenBudget, ToolError, _run
 from shared.config import Settings
 from shared.embeddings import QueryCache, VoyageClient, shared_limiter
@@ -25,15 +26,18 @@ LevelArg = Annotated[
 
 def make_search_factory(
     settings: Settings, query_wait_s: float = 25.0
-) -> Callable[[], SearchService]:
+) -> Callable[[str], SearchService]:
+    """`workspace -> SearchService` bound to that workspace (D-043). The Qdrant client and the
+    embedder are built once and shared; only the light service object is per call."""
     state: dict[str, Any] = {}
 
-    def factory() -> SearchService:
+    def factory(workspace: str) -> SearchService:
         if settings.database_url is None:
             raise ToolError("the file catalog is not configured on this server")
-        if "service" in state:
-            return state["service"]  # type: ignore[no-any-return]
         url = settings.database_url.get_secret_value()
+        if "parts" in state:
+            store, embed = state["parts"]
+            return SearchService(url, store, embed, workspace)
         store = None
         if settings.qdrant_url and settings.qdrant_api_key is not None:
             store = VectorStore(settings)
@@ -54,8 +58,8 @@ def make_search_factory(
                 cache.put(voyage.model, voyage.dims, text, vector)
                 return vector
 
-        state["service"] = SearchService(url, store, embed)
-        return state["service"]  # type: ignore[no-any-return]
+        state["parts"] = (store, embed)
+        return SearchService(url, store, embed, workspace)
 
     return factory
 
@@ -63,8 +67,8 @@ def make_search_factory(
 def register_search_tools(
     server: MCPServer[Any],
     settings: Settings,
-    require_read: Callable[[], object],
-    search_factory: Callable[[], SearchService] | None = None,
+    require_read: Callable[[], CallerToken],
+    search_factory: Callable[[str], SearchService] | None = None,
 ) -> None:
     search = search_factory or make_search_factory(settings)
 
@@ -94,9 +98,9 @@ def register_search_tools(
         cursor: Cursor = None,
         token_budget: TokenBudget = None,
     ) -> dict[str, Any]:
-        require_read()
+        ws = require_read().workspace
         result = await _run(
-            lambda: search().semantic(
+            lambda: search(ws).semantic(
                 query,
                 mode,
                 level,
@@ -129,9 +133,9 @@ def register_search_tools(
         cursor: Cursor = None,
         token_budget: TokenBudget = None,
     ) -> dict[str, Any]:
-        require_read()
+        ws = require_read().workspace
         result = await _run(
-            lambda: search().keyword(
+            lambda: search(ws).keyword(
                 query, mode, level, scope, top_k, cursor, clamp_budget(token_budget)
             )
         )

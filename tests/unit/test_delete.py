@@ -7,14 +7,15 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from mcp.server.auth.provider import AccessToken
 
 import api.file_tools
 import api.main
 import api.mcp_server
+from api.caller import CallerToken
 from api.mcp_server import ALL_SCOPES, READ, WorkOSTokenVerifier
 from shared.catalog import Catalog, FileNotFound, PathInUse
 from shared.models import FileCard, Page
+from tests.unit.helpers import WS
 from tests.unit.test_mcp import RESOURCE, _rpc, mcp_settings
 
 DOC = "d_0123456789abcdef"
@@ -55,16 +56,19 @@ class FakeCatalog(Catalog):
 
 
 def _accept(scopes: list[str]) -> Callable[..., Any]:
-    async def accept(self: WorkOSTokenVerifier, token: str) -> AccessToken | None:
+    async def accept(self: WorkOSTokenVerifier, token: str) -> CallerToken | None:
         if token != "good":
             return None
-        return AccessToken(
+        return CallerToken(
             token=token,
             client_id="c",
             scopes=scopes,
             expires_at=int(time.time()) + 300,
             resource=RESOURCE,
             subject="user_123",
+            workspace=WS,
+            role="writer",
+            access="active",
         )
 
     return accept
@@ -77,7 +81,7 @@ def make_client(
     def make(scopes: list[str]) -> tuple[TestClient, FakeCatalog]:
         fake = FakeCatalog()
         monkeypatch.setattr(api.mcp_server.WorkOSTokenVerifier, "verify_token", _accept(scopes))
-        monkeypatch.setattr(api.file_tools, "make_catalog_factory", lambda _s: lambda: fake)
+        monkeypatch.setattr(api.file_tools, "make_catalog_factory", lambda _s: lambda _ws: fake)
         return TestClient(api.main.create_app(mcp_settings())), fake
 
     return make

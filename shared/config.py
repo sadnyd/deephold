@@ -9,7 +9,7 @@ from functools import lru_cache
 from typing import Literal
 from urllib.parse import unquote, urlsplit
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -26,13 +26,18 @@ class Settings(BaseSettings):
     worker_base_url: str | None = None
 
     # MCP + WorkOS AuthKit (Phase 2, none are secrets). PUBLIC_BASE_URL is this API's own URL;
-    # the MCP resource is PUBLIC_BASE_URL + "/mcp". Access is an explicit allowlist of WorkOS user
-    # ids (D-021): MCP_READER_SUBJECTS get `read`; MCP_WRITER_SUBJECTS get `read`, `write` and
-    # `metadata:write`. Anyone not listed is refused even with a valid AuthKit token.
+    # the MCP resource is PUBLIC_BASE_URL + "/mcp".
     authkit_domain: str | None = None
     public_base_url: str | None = None
-    mcp_reader_subjects: str = ""
-    mcp_writer_subjects: str = ""
+    # Who may use Deephold (D-043): the Neon `users` table. OWNER_USER_ID (a WorkOS user id, not
+    # a secret) owns workspace `default` and is always a writer. The first AUTO_ADMIT_LIMIT other
+    # people to sign in are admitted automatically as NEW_USER_ROLE, each with a private
+    # workspace; after that, sign-ins wait until added by hand (`/internal/users`). MAX_USERS caps
+    # active users, owner included, for free-tier quotas.
+    owner_user_id: str | None = None
+    auto_admit_limit: int = Field(default=5, ge=0, le=50)
+    max_users: int = Field(default=10, ge=1, le=50)
+    new_user_role: Literal["writer", "reader"] = "writer"
     # Hosted upload web app (D-035), e.g. https://deephold.vercel.app. Its origin is the only one
     # allowed cross-origin (CORS) and its `/` the only extra OAuth redirect the token pass-through
     # accepts. Unset: no CORS, only the API's own `/upload` page can sign in.

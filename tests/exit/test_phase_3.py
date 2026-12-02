@@ -23,7 +23,7 @@ import httpx
 import pytest
 
 from shared.blobstore import BlobStore
-from shared.catalog import Catalog
+from shared.catalog import DEFAULT_WORKSPACE, Catalog
 from shared.config import Settings
 from shared.models import Scope
 from shared.uploads import BeginUpload, PostgresUploadDB, UploadResult, UploadService
@@ -90,7 +90,7 @@ def run() -> Iterator[dict[str, Any]]:
             workspace="default",
             max_bytes=SETTINGS.upload_max_bytes,
         ),
-        "catalog": Catalog(database_url),
+        "catalog": Catalog(database_url, DEFAULT_WORKSPACE),
         "results": {},
     }
     yield state

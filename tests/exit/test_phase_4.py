@@ -22,7 +22,7 @@ import httpx
 import pytest
 
 from shared.blobstore import BlobStore
-from shared.catalog import Catalog
+from shared.catalog import DEFAULT_WORKSPACE, Catalog
 from shared.config import Settings
 from shared.locator import Locator
 from shared.parsed import ParsedReader
@@ -65,8 +65,8 @@ def run() -> Iterator[dict[str, Any]]:
             workspace="default",
             max_bytes=SETTINGS.upload_max_bytes,
         ),
-        "catalog": Catalog(url),
-        "reader": ParsedReader(url),
+        "catalog": Catalog(url, DEFAULT_WORKSPACE),
+        "reader": ParsedReader(url, DEFAULT_WORKSPACE),
         "docs": {},
     }
     yield state

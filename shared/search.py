@@ -15,7 +15,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
-from shared.catalog import DEFAULT_WORKSPACE, STATEMENT_TIMEOUT_MS, _base_where
+from shared.catalog import STATEMENT_TIMEOUT_MS, _base_where
 from shared.db import transaction
 from shared.embeddings import EmbeddingError
 from shared.models import Scope
@@ -137,7 +137,7 @@ class SearchService:
         database_url: str,
         store: VectorStore | None,
         embed_query: Callable[[str], list[float]] | None,
-        workspace: str = DEFAULT_WORKSPACE,
+        workspace: str,
     ) -> None:
         self._url = database_url
         self.store = store

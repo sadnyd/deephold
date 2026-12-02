@@ -150,7 +150,7 @@ def make_client(
     def make(scopes: list[str], **settings: Any) -> tuple[TestClient, ListingCatalog]:
         fake = ListingCatalog()
         monkeypatch.setattr(api.mcp_server.WorkOSTokenVerifier, "verify_token", _accept(scopes))
-        monkeypatch.setattr(api.file_tools, "make_catalog_factory", lambda _s: lambda: fake)
+        monkeypatch.setattr(api.file_tools, "make_catalog_factory", lambda _s: lambda _ws: fake)
         return TestClient(api.main.create_app(mcp_settings(**settings))), fake
 
     return make

@@ -1,0 +1,57 @@
+# Manage Deephold users (D-043) from the GitHub UI: Actions → manage-users → Run workflow.
+# Calls the dev API's /internal/users with the dev environment's INTERNAL_API_TOKEN.
+name: manage-users
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "list, add, restore, role or remove"
+        required: true
+        default: list
+        type: choice
+        options: [list, add, restore, role, remove]
+      user_id:
+        description: "WorkOS user id (user_01…); not needed for list"
+        required: false
+        default: ""
+      role:
+        description: "For add or role: writer or reader"
+        required: false
+        default: writer
+        type: choice
+        options: [writer, reader]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: manage-users
+
+jobs:
+  users:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: dev
+    env:
+      DEEPHOLD_API_URL: ${{ vars.API_BASE_URL_DEV }}
+      INTERNAL_API_TOKEN: ${{ secrets.INTERNAL_API_TOKEN }}
+      # Inputs go through env, never into the shell command text.
+      ACTION: ${{ inputs.action }}
+      USER_ID: ${{ inputs.user_id }}
+      ROLE: ${{ inputs.role }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # The runner's python3 is enough: the script uses the standard library only.
+      - name: Run
+        run: |
+          case "$ACTION" in
+            list)    python3 scripts/users.py list ;;
+            add)     if [ "$ROLE" = reader ]; then python3 scripts/users.py add "$USER_ID" --reader;
+                     else python3 scripts/users.py add "$USER_ID"; fi ;;
+            role)    python3 scripts/users.py role "$USER_ID" "$ROLE" ;;
+            restore) python3 scripts/users.py restore "$USER_ID" ;;
+            remove)  python3 scripts/users.py remove "$USER_ID" ;;
+            *)       echo "unknown action"; exit 1 ;;
+          esac

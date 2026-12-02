@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import cast
 
+from shared.catalog import DEFAULT_WORKSPACE
 from shared.locator import Locator
 from shared.search import Hit, Mode, SearchService
 
@@ -108,7 +109,7 @@ def make_service() -> SearchService:
     from api.search_tools import make_search_factory
     from shared.config import Settings
 
-    return make_search_factory(Settings(), query_wait_s=120)()
+    return make_search_factory(Settings(), query_wait_s=120)(DEFAULT_WORKSPACE)
 
 
 def main(argv: list[str] | None = None) -> int:

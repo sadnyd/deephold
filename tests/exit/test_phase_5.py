@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 
 from evals.run import Question, evaluate, is_correct, load_golden, report, resolve
-from shared.catalog import Catalog
+from shared.catalog import DEFAULT_WORKSPACE, Catalog
 from shared.config import Settings
 from shared.models import Scope
 from shared.search import SearchService
@@ -39,7 +39,7 @@ def golden() -> dict[str, Any]:
     from api.search_tools import make_search_factory
 
     url = SETTINGS.database_url.get_secret_value() if SETTINGS.database_url else ""
-    catalog = Catalog(url)
+    catalog = Catalog(url, DEFAULT_WORKSPACE)
     questions = load_golden()
     paths = sorted({q.file for q in questions})
     deadline = time.monotonic() + INDEX_TIMEOUT_S
@@ -56,7 +56,7 @@ def golden() -> dict[str, Any]:
     unresolved = [q.id for q in questions if not q.answers]
     assert not unresolved, f"golden answers not found in parsed text: {unresolved}"
     # Wait for Voyage's rate limit instead of falling back to BM25-only results.
-    service = make_search_factory(SETTINGS, query_wait_s=120)()
+    service = make_search_factory(SETTINGS, query_wait_s=120)(DEFAULT_WORKSPACE)
     return {"service": service, "questions": questions, "catalog": catalog}
 
 

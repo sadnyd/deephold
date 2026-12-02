@@ -70,6 +70,7 @@ to call `ping`.
 | --- | --- |
 | Tool says the server needs authentication | Sign-in not done or token expired — re-authenticate |
 | Sign-in page errors about the client / registration | CIMD and DCR not enabled in WorkOS (`docs/runbooks/phase-2-setup.md` step 2) |
-| Signed in, but every call is 401 | Your WorkOS user id is not on the allowlist (`MCP_READER_SUBJECTS` / `MCP_WRITER_SUBJECTS`, D-021), or the resource indicator is missing in WorkOS (runbook step 3) |
-| A tool says it needs a scope | Readers get `read` only; write scopes need `MCP_WRITER_SUBJECTS` |
+| Signed in, but every call is 401 | The owner removed your access (D-043), or the resource indicator is missing in WorkOS (`docs/runbooks/phase-2-setup.md` step 3) |
+| `ping` says `"access": "waiting"` | All automatic seats are taken; send your `user_id` from `ping` to the owner (`docs/runbooks/manage-users.md`) |
+| A tool says it needs a scope | Readers get `read` only; the owner can make you a writer (`docs/runbooks/manage-users.md`) |
 | First call times out | Render cold start; retry |

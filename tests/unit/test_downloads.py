@@ -18,6 +18,7 @@ from shared.downloads import (
     content_disposition,
     make_link,
 )
+from tests.unit.helpers import WS
 from tests.unit.test_web_app import AUTH, READ, _accept, mcp_settings
 
 DOC = "d_0941c5fc9471f98a"
@@ -137,7 +138,8 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     calls: list[tuple[str, int | None]] = []
 
     def fake_download(_settings: Any) -> Any:
-        def download(doc_id: str, version: int | None) -> DownloadLink:
+        def download(workspace: str, doc_id: str, version: int | None) -> DownloadLink:
+            assert workspace == WS
             calls.append((doc_id, version))
             if doc_id == "d_00000000000000dd":
                 raise DownloadError(409, "deleted")

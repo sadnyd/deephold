@@ -6,15 +6,16 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from mcp.server.auth.provider import AccessToken
 
 import api.file_tools
 import api.main
 import api.mcp_server
+from api.caller import CallerToken
 from api.mcp_server import READ, WorkOSTokenVerifier
 from shared.catalog import Catalog, build_find_files, build_list_files, page_from_rows
 from shared.models import FileCard, FileDetail, Page, Scope
 from shared.scope import ScopeError, decode_cursor, encode_cursor
+from tests.unit.helpers import WS
 from tests.unit.test_mcp import RESOURCE, _rpc, mcp_settings
 
 NOW = datetime(2026, 12, 1, tzinfo=UTC)
@@ -193,18 +194,21 @@ class FakeCatalog(Catalog):
 def mcp_client(monkeypatch: pytest.MonkeyPatch) -> Any:
     fake = FakeCatalog()
 
-    async def accept(self: WorkOSTokenVerifier, token: str) -> AccessToken | None:
-        return AccessToken(
+    async def accept(self: WorkOSTokenVerifier, token: str) -> CallerToken | None:
+        return CallerToken(
             token=token,
             client_id="c",
             scopes=[READ],
             expires_at=int(time.time()) + 300,
             resource=RESOURCE,
             subject="user_123",
+            workspace=WS,
+            role="writer",
+            access="active",
         )
 
     monkeypatch.setattr(api.mcp_server.WorkOSTokenVerifier, "verify_token", accept)
-    monkeypatch.setattr(api.file_tools, "make_catalog_factory", lambda _s: lambda: fake)
+    monkeypatch.setattr(api.file_tools, "make_catalog_factory", lambda _s: lambda _ws: fake)
     with TestClient(api.main.create_app(mcp_settings())) as client:
         _rpc(
             client,
@@ -255,18 +259,23 @@ def test_tool_input_errors_are_reported_not_raised(mcp_client: Any) -> None:
 
 
 def test_tools_need_read_scope(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def no_scopes(self: WorkOSTokenVerifier, token: str) -> AccessToken | None:
-        return AccessToken(
+    async def no_scopes(self: WorkOSTokenVerifier, token: str) -> CallerToken | None:
+        return CallerToken(
             token=token,
             client_id="c",
             scopes=[],
             expires_at=int(time.time()) + 300,
             resource=RESOURCE,
             subject="user_123",
+            workspace=WS,
+            role="writer",
+            access="active",
         )
 
     monkeypatch.setattr(api.mcp_server.WorkOSTokenVerifier, "verify_token", no_scopes)
-    monkeypatch.setattr(api.file_tools, "make_catalog_factory", lambda _s: FakeCatalog)
+    monkeypatch.setattr(
+        api.file_tools, "make_catalog_factory", lambda _s: lambda _ws: FakeCatalog()
+    )
     with TestClient(api.main.create_app(mcp_settings())) as client:
         result = _rpc(client, "t", "tools/call", {"name": "list_files", "arguments": {}}, 2)
     assert result.get("isError")

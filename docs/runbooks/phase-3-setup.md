@@ -36,8 +36,7 @@ which lists the redirect URI `https://deephold-api-dev.onrender.com/upload`. CIM
 WorkOS dashboard → the staging environment → **Redirects** (AuthKit) → add
 `https://deephold-api-dev.onrender.com/upload`.
 
-Then open the page, click **Sign in**, and upload one small file. Your WorkOS user must be in
-`MCP_WRITER_SUBJECTS` (D-021) — it already is for MCP.
+Then open the page, click **Sign in**, and upload one small file. Your WorkOS user must be a writer — you are, as `OWNER_USER_ID` (D-043).
 
 ## 3. Sample documents
 
