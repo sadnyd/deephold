@@ -9,7 +9,14 @@ import pytest
 
 from shared.embeddings import EmbeddingError, RateLimiter, VoyageClient, batches
 from shared.models import Scope
-from shared.search import SearchService, chunk_locator, folder_prefixes, rrf, snippet
+from shared.search import (
+    SearchService,
+    _first_term,
+    chunk_locator,
+    folder_prefixes,
+    rrf,
+    snippet,
+)
 from shared.vectors import Point, ScopeFilter, Scored, folders, point_id
 from workers.stage4 import (
     MAX_TOKENS,
@@ -385,3 +392,113 @@ def test_chunk_locator_reads_the_whole_chunk() -> None:
     assert chunk_locator(base, one) == f"{DOC}@2/page:3/b:4"
     piece = {"unit": "sheet:1", "block_from": 2, "block_to": 2, "char_from": 0, "char_to": 900}
     assert chunk_locator(base, piece) == f"{DOC}@2/sheet:1/b:2#0-900"
+
+
+# --- file level: cutoff and passages (#19, D-045) ---------------------------------------------
+
+
+class _SearchStore:
+    chunks, files = "dev_chunks", "dev_files"
+
+    def __init__(self, dense: dict[str, float], sparse: dict[str, float]) -> None:
+        self.dense, self.sparse = dense, sparse
+        self.best_calls: list[tuple[str, list[str]]] = []
+        self.fail = False
+
+    @staticmethod
+    def _scored(scores: dict[str, float]) -> list[Scored]:
+        ranked = sorted(scores.items(), key=lambda kv: -kv[1])
+        payload = {"title": "", "unit": "page:1", "block_from": 1, "block_to": 1, "text": "t"}
+        return [
+            Scored(f"f-{d}", s, {**payload, "doc_id": d, "version": 1, "title": d})
+            for d, s in ranked
+        ]
+
+    def search_dense(self, name: str, vector: list[float], scope: Any, limit: int) -> list[Scored]:
+        return self._scored(self.dense)
+
+    def search_bm25(self, name: str, text: str, scope: Any, limit: int) -> list[Scored]:
+        return self._scored(self.sparse)
+
+    def best_per_doc(
+        self, name: str, query: list[float] | str, scope: ScopeFilter, limit: int
+    ) -> dict[str, Scored]:
+        if self.fail:
+            raise RuntimeError("qdrant down")
+        kind = "dense" if isinstance(query, list) else "bm25"
+        ids = list(scope.doc_ids or [])
+        self.best_calls.append((kind, ids))
+        return {
+            d: Scored(
+                f"c-{d}",
+                1.0,
+                {
+                    "doc_id": d,
+                    "version": 2 if d == "d_stale" else 1,
+                    "unit": "page:2",
+                    "block_from": 3,
+                    "block_to": 4,
+                    "context_header": f"{d} > Scope",
+                    "text": f"Intro words. The {kind} passage about the retention policy of {d}.",
+                },
+            )
+            for d in ids
+        }
+
+
+def _file_service(store: _SearchStore) -> SearchService:
+    svc = SearchService("postgresql://unused", store, lambda q: [0.1], "default")  # type: ignore[arg-type]
+
+    def live(ids: list[str]) -> dict[str, dict[str, Any]]:
+        return {
+            d: {
+                "doc_id": d,
+                "path": f"/{d}.pdf",
+                "name": f"{d}.pdf",
+                "latest_version": 1,
+                "status": "indexed",
+            }
+            for d in ids
+        }
+
+    svc._live = live  # type: ignore[method-assign]
+    return svc
+
+
+def test_file_level_hides_weak_meaning_only_files() -> None:
+    store = _SearchStore(
+        dense={"d_a": 0.35, "d_b": 0.25, "d_c": 0.1, "d_d": 0.05}, sparse={"d_a": 3.0, "d_d": 1.2}
+    )
+    out = _file_service(store).semantic("retention policy", level="file")
+    assert {h.doc_id for h in out.hits} == {"d_a", "d_b", "d_d"}  # d_d kept by its keyword match
+    assert out.note and out.note.startswith("1 files") and "min_score=0" in out.note
+    every = _file_service(store).semantic("retention policy", level="file", min_score=0)
+    assert len(every.hits) == 4 and every.note is None
+    chunks = _file_service(store).semantic("retention policy", level="chunk")
+    assert len(chunks.hits) == 4  # chunk level unchanged
+
+
+def test_file_hits_get_their_best_passage() -> None:
+    store = _SearchStore(dense={"d_a": 0.4, "d_b": 0.3}, sparse={"d_a": 2.0})
+    out = _file_service(store).semantic("retention policy", level="file")
+    by_id = {h.doc_id: h for h in out.hits}
+    assert by_id["d_a"].passage == "d_a@1/page:2/b:3-4" and "bm25 passage" in by_id["d_a"].snippet
+    assert "dense passage" in by_id["d_b"].snippet and by_id["d_b"].section == "d_b > Scope"
+    assert sorted(store.best_calls) == [("bm25", ["d_a"]), ("dense", ["d_b"])]
+    kw = _file_service(store).keyword("retention", level="file")
+    assert all(h.passage and "bm25 passage" in h.snippet for h in kw.hits)
+
+
+def test_file_passages_are_best_effort() -> None:
+    stale = _SearchStore(dense={"d_stale": 0.5}, sparse={})
+    hit = _file_service(stale).semantic("policy", level="file").hits[0]
+    assert hit.passage is None and hit.snippet == "d_stale"  # chunk from another version
+    down = _SearchStore(dense={"d_a": 0.5}, sparse={})
+    down.fail = True
+    hit = _file_service(down).semantic("policy", level="file").hits[0]
+    assert hit.passage is None and hit.snippet == "d_a"
+
+
+def test_first_term_skips_short_and_missing_words() -> None:
+    assert _first_term("xyz retention", "Data retention rules") == "retention"
+    assert _first_term("of to", "anything") is None

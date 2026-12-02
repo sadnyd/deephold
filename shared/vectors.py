@@ -248,6 +248,32 @@ class VectorStore:
         )
         return [Scored(str(p.id), float(p.score), p.payload or {}) for p in res.points]
 
+    def best_per_doc(
+        self, name: str, query: list[float] | str, scope: ScopeFilter, limit: int
+    ) -> dict[str, Scored]:
+        """The best point per `doc_id`: `query` is a dense vector, or text for BM25."""
+        from qdrant_client import models
+
+        self.ensure(name)
+        dense = isinstance(query, list)
+        res = self.client.query_points_groups(
+            collection_name=name,
+            group_by="doc_id",
+            query=(
+                query if isinstance(query, list) else models.Document(text=query, model=BM25_MODEL)
+            ),
+            using="dense" if dense else "bm25",
+            query_filter=self.qdrant_filter(scope),
+            limit=limit,
+            group_size=1,
+            with_payload=True,
+        )
+        return {
+            str(g.id): Scored(str(g.hits[0].id), float(g.hits[0].score), g.hits[0].payload or {})
+            for g in res.groups
+            if g.hits
+        }
+
 
 _stores: dict[int, VectorStore] = {}
 

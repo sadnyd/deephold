@@ -82,7 +82,9 @@ def register_search_tools(
             "whole passage (`expand=section` for more). Hits also carry a snippet, file "
             "fields and per-method `scores`. Narrow with `scope` (folders, types, doc_ids, "
             'file name). `weights` tunes hybrid, e.g. {"dense": 1, "sparse": 2}; '
-            "`min_score` drops weak hits (on the mode's own score)."
+            "`min_score` drops weak hits (on the mode's own score). With `level=file`, each "
+            "file's snippet comes from its best passage (`passage` is that locator), and files "
+            "that match only weakly by meaning are hidden (see `note`; `min_score=0` shows all)."
         ),
     )
     async def semantic_search(
@@ -121,7 +123,8 @@ def register_search_tools(
         description=(
             "Find text by words. `mode`: `bm25` (ranked keywords, default), `exact` (substring, "
             "any case — use for IDs and codes like PO-48213), `phrase` (whole words in order) or "
-            "`regex` (case-insensitive). `level=file` returns one hit per file. Hits have a "
+            "`regex` (case-insensitive). `level=file` returns one hit per file (bm25: with its "
+            "best passage as `passage` and snippet). Hits have a "
             "`locator` for `read` and a snippet around the match. Narrow with `scope`."
         ),
     )
