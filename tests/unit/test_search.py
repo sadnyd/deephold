@@ -9,7 +9,7 @@ import pytest
 
 from shared.embeddings import EmbeddingError, RateLimiter, VoyageClient, batches
 from shared.models import Scope
-from shared.search import SearchService, folder_prefixes, rrf, snippet
+from shared.search import SearchService, chunk_locator, folder_prefixes, rrf, snippet
 from shared.vectors import Point, ScopeFilter, Scored, folders, point_id
 from workers.stage4 import (
     MAX_TOKENS,
@@ -375,3 +375,13 @@ def test_snippet_at_position() -> None:
     text = "a" * 500 + "MATCH" + "b" * 500
     s = snippet(text, at=500)
     assert "MATCH" in s and s.startswith("…") and s.endswith("…")
+
+
+def test_chunk_locator_reads_the_whole_chunk() -> None:
+    base = f"{DOC}@2"
+    run = {"unit": "page:3", "block_from": 4, "block_to": 5, "char_from": None, "char_to": None}
+    assert chunk_locator(base, run) == f"{DOC}@2/page:3/b:4-5"
+    one = {"unit": "page:3", "block_from": 4, "block_to": 4}
+    assert chunk_locator(base, one) == f"{DOC}@2/page:3/b:4"
+    piece = {"unit": "sheet:1", "block_from": 2, "block_to": 2, "char_from": 0, "char_to": 900}
+    assert chunk_locator(base, piece) == f"{DOC}@2/sheet:1/b:2#0-900"

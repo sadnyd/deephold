@@ -36,6 +36,18 @@ SNIPPET_CHARS = 240
 _FOLDER_GLOB = re.compile(r"^(/(?:[^*?\[\]{}]+/)?)\*\*$")
 
 
+def chunk_locator(base: str, payload: dict[str, Any]) -> str:
+    """Locator that reads a chunk's whole text: `b:N` (+ `#from-to` for a piece of one long
+    block) or `b:N-M` for a run of blocks (D-044)."""
+    first, last = int(payload["block_from"]), int(payload["block_to"])
+    loc = f"{base}/{payload['unit']}/b:{first}"
+    if last > first:
+        return f"{loc}-{last}"
+    if payload.get("char_from") is not None and payload.get("char_to") is not None:
+        loc += f"#{payload['char_from']}-{payload['char_to']}"
+    return loc
+
+
 class Scores(BaseModel):
     dense: float | None = None
     sparse: float | None = None
@@ -44,7 +56,7 @@ class Scores(BaseModel):
 
 class Hit(BaseModel):
     locator: str
-    blocks: list[int] | None = None  # [first, last] block of the chunk in its unit
+    blocks: list[int] | None = None  # [first, last] block of the chunk; the locator covers all
     doc_id: str
     path: str
     type: str
@@ -247,11 +259,8 @@ class SearchService:
                     scores=scores,
                 )
             else:
-                loc = f"{base}/{p['unit']}/b:{p['block_from']}"
-                if p.get("char_from") is not None and p.get("char_to") is not None:
-                    loc += f"#{p['char_from']}-{p['char_to']}"
                 hit = Hit(
-                    locator=loc,
+                    locator=chunk_locator(base, p),
                     blocks=[int(p["block_from"]), int(p["block_to"])],
                     doc_id=doc["doc_id"],
                     path=doc["path"],

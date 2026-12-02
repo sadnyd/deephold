@@ -98,7 +98,7 @@ Every searchable piece of text has a stable address, a **locator**. Search tools
   "char_range": [140, 388] }
 ```
 
-String form `d_812@3/slide:7/b:2#140-388` (doc ids are `d_` + 16 hex in practice). Units: `page:N`, `slide:N`, `sheet:N`, `section:N`; blocks `b:N` in reading order within the unit; `section` and `path` are labels only (D-036, `docs/phases/phase-4-design.md`).
+String form `d_812@3/slide:7/b:2#140-388` (doc ids are `d_` + 16 hex in practice). Units: `page:N`, `slide:N`, `sheet:N`, `section:N`; blocks `b:N` in reading order within the unit, or a run `b:N-M` (a search hit's whole chunk, D-044); `section` and `path` are labels only (D-036, `docs/phases/phase-4-design.md`).
 
 **Chunk record** (target shape; as built, the Neon `chunks` row holds the block range, context header and token count but no text — text is rebuilt from `blocks` — and the Qdrant point carries the vectors and scope payload; tags, entities, dates and numbers arrive in Phases 6–7)
 

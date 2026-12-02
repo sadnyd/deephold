@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from shared.locator import Locator, LocatorError
-from shared.parsed import Target, assemble
+from shared.parsed import ParsedReader, ReadError, Target, assemble
 from workers.jobs import PermanentError, VersionToProcess, parsed_key, run_parse_stage
 from workers.stage2 import (
     SHEET_ROWS_PER_BLOCK,
@@ -33,6 +33,7 @@ def test_locator_round_trip() -> None:
         f"{DOC}@1/slide:7",
         f"{DOC}@3/page:12/b:4",
         f"{DOC}@3/page:12/b:4#0-120",
+        f"{DOC}@3/page:12/b:4-6",
         f"{DOC}@1/section:0/b:1",
         f"{DOC}@2/sheet:2",
     ):
@@ -43,6 +44,48 @@ def test_locator_object_and_labels_ignored() -> None:
     loc = Locator.parse({"doc_id": DOC, "version": 1, "unit": "slide:7", "path": "/x.pptx"})
     assert loc.to_string() == f"{DOC}@1/slide:7"
     assert Locator.parse(f"{DOC}@1/slide:7/b:3").block_no == 3
+
+
+def test_locator_block_range() -> None:
+    loc = Locator.parse(f"{DOC}@1/page:2/b:4-6")
+    assert (loc.block_no, loc.block_last) == (4, 6)
+    one = Locator.parse(f"{DOC}@1/page:2/b:4")
+    assert (one.block_no, one.block_last) == (4, 4)
+    obj = Locator.parse({"doc_id": DOC, "version": 1, "unit": "page:2", "block": "b:4-6"})
+    assert obj.to_string() == f"{DOC}@1/page:2/b:4-6"
+
+
+class _BlockCursor:
+    """Fake cursor for `_range`: unit page:2 is ord 2 with blocks 1-5 at seq 21-25."""
+
+    def __init__(self) -> None:
+        self.row: dict[str, Any] | None = None
+
+    def execute(self, sql: str, params: dict[str, Any]) -> None:
+        if "FROM units u" in sql:
+            self.row = {"ord": 2, "kind": "page", "meta": None, "lo": 21, "hi": 25}
+        else:
+            no = params["no"]
+            self.row = (
+                {"seq": 20 + no, "kind": "paragraph", "level": None, "section_seq": None}
+                if 1 <= no <= 5
+                else None
+            )
+
+    def fetchone(self) -> dict[str, Any] | None:
+        return self.row
+
+
+def test_read_range_covers_every_block_in_a_run() -> None:
+    reader = ParsedReader("postgresql://unused", "default")
+    key = {"doc": DOC, "ver": 1}
+    run = Locator.parse(f"{DOC}@1/page:2/b:2-4")
+    assert reader._range(_BlockCursor(), key, run, "block") == (22, 24, "block", 2)
+    one = Locator.parse(f"{DOC}@1/page:2/b:3")
+    assert reader._range(_BlockCursor(), key, one, "block") == (23, 23, "block", 2)
+    assert reader._range(_BlockCursor(), key, one, "unit") == (21, 25, "unit", 2)
+    with pytest.raises(ReadError):
+        reader._range(_BlockCursor(), key, Locator.parse(f"{DOC}@1/page:2/b:4-9"), "block")
 
 
 @pytest.mark.parametrize(
@@ -59,6 +102,10 @@ def test_locator_object_and_labels_ignored() -> None:
         f"{DOC}@1/page:1#0-3",
         f"{DOC}@1/page:1/b:2; DROP TABLE",
         f"{DOC}@1/section:07",
+        f"{DOC}@1/page:1/b:4-4",
+        f"{DOC}@1/page:1/b:6-4",
+        f"{DOC}@1/page:1/b:4-6#0-3",
+        f"{DOC}@1/page:1/b:0-3",
     ],
 )
 def test_locator_rejects(bad: str) -> None:

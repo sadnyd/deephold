@@ -2,6 +2,18 @@
 
 One section per phase or side track. Newest first.
 
+## 2026-12-02 — search hits read their whole passage (D-044, #18; not deployed)
+
+**Changed**
+- Locators accept a block run, `…/page:3/b:4-6`. A chunk-level search hit's `locator` covers every block of its chunk, so `read` on a hit returns the whole passage instead of its first block. Single-block locators are unchanged.
+- `read`, `semantic_search` and `keyword_search` descriptions say so.
+
+**Fixed**
+- `read` with `expand=block` or `unit` could return blocks of another page when the parser revisited an earlier page (block seqs interleave); rows now stay in the unit asked for. Found by the T3 review.
+
+**Added**
+- Unit tests for block ranges; Phase 5 exit check that reading any hit's locator returns exactly its `blocks`.
+
 ## 2026-12-02 — multiple users, private workspaces (D-043, PR #16; deployed to dev)
 
 **Added**

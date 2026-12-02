@@ -78,7 +78,8 @@ def register_search_tools(
         description=(
             "Find passages (or files with `level=file`) by meaning. `mode`: `hybrid` (default: "
             "dense + BM25 fused with weighted RRF), `dense` (same meaning, other words) or "
-            "`sparse` (BM25 keywords). Every hit has a `locator` for `read`, a snippet, file "
+            "`sparse` (BM25 keywords). Every hit has a `locator`: pass it to `read` for the "
+            "whole passage (`expand=section` for more). Hits also carry a snippet, file "
             "fields and per-method `scores`. Narrow with `scope` (folders, types, doc_ids, "
             'file name). `weights` tunes hybrid, e.g. {"dense": 1, "sparse": 2}; '
             "`min_score` drops weak hits (on the mode's own score)."

@@ -182,11 +182,14 @@ def register_file_tools(
         name="read",
         title="Read exact text",
         description=(
-            "Read the exact text at a locator, e.g. `d_…@1/slide:7` (a unit) or "
-            "`d_…@1/page:3/b:4` (a block; `#start-end` selects characters). Get locators from "
-            "`get_file`'s outline or from search results. `expand`: `block` (default), "
-            "`section` (the block's heading section; for slides the PowerPoint section or the "
-            "slide), `unit` (the whole page/slide/sheet/section) or `doc`. `window` adds that "
+            "Read the exact text at a locator, e.g. `d_…@1/slide:7` (a unit), "
+            "`d_…@1/page:3/b:4` (a block; `#start-end` selects characters) or "
+            "`d_…@1/page:3/b:4-6` (a run of blocks). A search hit's locator reads its whole "
+            "passage as is. Get locators from `get_file`'s outline or from search results. "
+            "`expand`: `block` (default: the block or run asked for), "
+            "`section` (the heading section of the block, or a run's first block; for slides "
+            "the PowerPoint section or the slide), `unit` (the whole page/slide/sheet/section) "
+            "or `doc`. `window` adds that "
             "many blocks before and after. Every block comes back with its own locator; when "
             "`max_tokens` is reached, `truncated` is true: call again with the same locator and "
             "expand plus `cursor` = `next_cursor` to continue. Quote text with its locator."
@@ -195,7 +198,7 @@ def register_file_tools(
     async def read(
         locator: Annotated[
             str | Locator,
-            Field(description="Locator string (`d_…@version/unit/b:N`) or object."),
+            Field(description="Locator string (`d_…@version/unit/b:N` or `b:N-M`) or object."),
         ],
         expand: Expand = "block",
         window: Annotated[int, Field(ge=0, le=MAX_WINDOW)] = 0,
