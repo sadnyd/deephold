@@ -1,7 +1,7 @@
 # Deephold — Phased Implementation Plan
 
 > Repo copy of the living doc: https://claude.ai/artifact/Txrz4pYmF8grCzeRXnRjXn
-> Last synced: 2026-12-01. Current phase and status live in `PROGRESS.md`, not here.
+> Last synced: 2026-12-02 (repo copy updated to the build; the living doc may lag). Current phase and status live in `PROGRESS.md`, not here.
 
 ![Phase map](img/phase-map.png)
 
@@ -74,15 +74,29 @@ Exit test: agent opens a deck outline, reads slide 7, expands to its section, qu
 
 ### Phase 5 — Chunk, index and search
 
-- [ ] Stage 4 chunking with contextual headers.
-- [ ] Stage 5: Voyage dense + Qdrant BM25 sparse in one collection; payload indexes for scope fields.
-- [ ] File-level Qdrant collection.
-- [ ] `keyword_search` (BM25/phrase in Qdrant; exact/regex in Postgres) at file and chunk level.
-- [ ] `semantic_search` dense/sparse/hybrid, RRF, weights, `min_score`, per-method scores.
-- [ ] Scope as pre-filter in Qdrant.
-- [ ] Golden set: 20 questions with answer locators (seed from `query-catalogue.md`).
+Design: `docs/phases/phase-5-design.md` (D-040). Built and deployed to dev; gate pending.
 
-Exit test: hybrid recall@5 ≥ 15/20; single-file scope never leaks other files.
+- [x] Stage 4 chunking with contextual headers (`chunks` table in Neon, no text column).
+- [x] Stage 5: Voyage dense + Qdrant BM25 in one collection (`{env}_chunks`); payload indexes for scope fields; int8 quantisation.
+- [x] File-level Qdrant collection (`{env}_files`).
+- [x] `keyword_search` (BM25 in Qdrant; exact/phrase/regex in Postgres over `blocks.text`) at file and chunk level.
+- [x] `semantic_search` dense/sparse/hybrid, weighted RRF, weights, `min_score`, per-method scores.
+- [x] Scope as a filter inside the Qdrant query.
+- [x] Golden set: 20 questions with answer locators (`evals/golden.json`, `evals/run.py`).
+
+Exit test: hybrid recall@5 ≥ 15/20; single-file scope never leaks other files; exact IDs found; deleted files never shown.
+
+### Mid-phase 5a — Multiple users, private workspaces (side track, D-043)
+
+Moved forward from Phase 9 at the user's request. Spec: `docs/phases/phase-5a-users.md`.
+
+- [x] Neon `users` + `user_events` (migration 0006); replaces the `MCP_*_SUBJECTS` allowlist (D-021).
+- [x] First 5 sign-ins ever auto-admitted as `writer`, then a waitlist; `MAX_USERS` = 10 active.
+- [x] One private workspace per user (owner keeps `default`); every tool and REST route uses the caller's workspace.
+- [x] `/internal/users*` admin endpoints, `scripts/users.py`, `manage-users` workflow.
+- [ ] [USER] Owner signs in first; WorkOS self sign-up on after the exit test is green 3 runs in a row (green once so far).
+
+Exit test (`tests/exit/test_phase_5a.py`): admission and seat cap hold under a concurrent sign-in burst; two workspaces see none of each other's files.
 
 ## Enrichment
 
@@ -119,8 +133,8 @@ Exit test: evidenced fix applies; un-evidenced edit rejected; fix survives re-ta
 
 ### Phase 9 — Security, audit, evaluation and operations
 
-- [ ] Workspace isolation; server-side permission filters.
-- [ ] User access control (D-024): Neon `users` table; any login registers with no rights; 50-user cap; admin-only endpoint to list users and set role `none` / `reader` / `writer`; replaces the `MCP_*_SUBJECTS` allowlist (D-021); turn WorkOS self sign-up on.
+- [x] Workspace isolation and user access control — done early in mid-phase 5a (D-043, replaces D-024's design). Still to do here: admin UI, OAuth-based admin role, per-workspace quotas, hard purge of a removed user's workspace.
+- [ ] Server-side permission filters below the workspace (per file or section, D-009).
 - [ ] Audit log of every tool call.
 - [ ] Status events (webhook or SSE).
 - [ ] Auto re-index on parser/tagger/embedder version change.
@@ -129,7 +143,7 @@ Exit test: evidenced fix applies; un-evidenced edit rejected; fix survives re-ta
 - [ ] Scheduled Neon catalog export to B2.
 - [ ] Optional reranker if evals justify it.
 
-Exit test: second workspace cannot see first workspace's files; every call audited; usage dashboard shows consumption vs limits; a new login gets no rights until the owner grants a role, and login 51 is refused.
+Exit test: every call audited; usage dashboard shows consumption vs limits; isolation tests (Phase 5a) still green.
 
 ## Additions from the query catalogue (decided at the Phase 2 gate, D-023)
 
@@ -146,11 +160,11 @@ From `query-catalogue.md`. **Accepted:** numeric scope filters, department/owner
 
 | Gate | Decide |
 | --- | --- |
-| After 1 | Final region for every service |
+| After 1 | ~~Final region for every service~~ — decided: D-012 (US East) |
 | After 2 | ~~Which harnesses to support first; accept query-catalogue additions~~ — decided: D-022, D-023 (plus D-024, user access control) |
 | After 3 | ~~Scheduled job sweep (lost wake calls)~~ — decided: D-033 |
 | After 4 | ~~Xberg quality; LlamaParse share; parsing service~~ — decided: D-039 |
 | After 5 | Embedding model and vector size |
 | After 6 | Taxonomy owner and review cadence |
 | After 7 | Write-back now, or straight to hardening |
-| After 8 | Who the second user is |
+| After 8 | ~~Who the second user is~~ — answered early by D-043 (up to 10 users, private workspaces) |

@@ -1,6 +1,6 @@
 # Phase 0 — Accounts, repository and deployment pipeline
 
-**Status:** deployed to Render (dev) · exit test 3/3 green · remaining accounts pending · gate review written, awaiting approval
+**Status:** deployed to Render (dev) · exit test 3/3 green · gate approved: go (D-016)
 
 ## Goal
 
@@ -77,4 +77,4 @@ CI and both deploys green; no secrets in git history; no workflow bugs. Doc find
   - Voyage without a payment method has very low rate limits; revisit before Phase 5 embedding.
   - LlamaParse card requirement unverified (Phase 4). Render 0.1 CPU / 512 MB limits parsing (D-014).
   - Prod Render services not created yet; add before the first promotion.
-- **Go / reorder / stop for Phase 1:** agent recommends **go**. Awaiting user approval.
+- **Go / reorder / stop for Phase 1:** **go** (D-016).

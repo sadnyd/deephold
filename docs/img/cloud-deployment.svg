@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1344 1060" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#c4c3b8"/>
+    </marker>
+    <style>
+      .box{fill:#fff;stroke:#d3d2c8;stroke-width:2}
+      .hi{fill:#e5eef9;stroke:#2f74d0;stroke-width:3}
+      .t{font-size:22px;font-weight:600;fill:#111;text-anchor:middle}
+      .s{font-size:19px;fill:#555;text-anchor:middle}
+      .l{font-size:19px;fill:#555}
+      .ln{stroke:#c4c3b8;stroke-width:2;fill:none;marker-end:url(#a)}
+    </style>
+  </defs>
+  <rect width="1344" height="1060" fill="#fff"/>
+  <text x="53" y="56" font-size="26" font-weight="600" fill="#111">Two Render services run our code; everything else is a managed service</text>
+
+  <!-- row 1 -->
+  <rect class="box" x="53" y="100" width="390" height="100" rx="12"/>
+  <text class="t" x="248" y="142">Users and apps</text>
+  <text class="s" x="248" y="172">web app (Vercel or /upload), REST</text>
+  <rect class="box" x="477" y="100" width="390" height="100" rx="12"/>
+  <text class="t" x="672" y="142">WorkOS AuthKit</text>
+  <text class="s" x="672" y="172">OAuth for agents and the web app</text>
+  <rect class="box" x="901" y="100" width="390" height="100" rx="12"/>
+  <text class="t" x="1096" y="142">Agent harnesses</text>
+  <text class="s" x="1096" y="172">Claude Code, Codex, Cursor, Copilot</text>
+  <path class="ln" d="M901,150 L869,150"/>
+  <text class="l" x="884" y="90" text-anchor="middle" font-size="17">OAuth</text>
+
+  <!-- arrows to API -->
+  <path class="ln" d="M248,200 L248,283"/>
+  <text class="l" x="262" y="248">upload, list, download</text>
+  <path class="ln" d="M1096,200 L1096,283"/>
+  <text class="l" x="1110" y="248">MCP + token</text>
+
+  <!-- API -->
+  <rect class="hi" x="53" y="285" width="1238" height="100" rx="12"/>
+  <text class="t" x="672" y="327">Render web service deephold-api-dev</text>
+  <text class="s" x="672" y="357">Upload + files REST API, MCP server (/mcp), users and workspaces; query embeddings via Voyage</text>
+
+  <!-- API to stores -->
+  <path class="ln" d="M248,385 L248,478"/>
+  <text class="l" x="262" y="438">presigned links</text>
+  <path class="ln" d="M460,385 L460,688"/>
+  <text class="l" x="474" y="438">wake</text>
+  <path class="ln" d="M672,385 L672,478"/>
+  <text class="l" x="686" y="438">catalog, blocks, users</text>
+  <path class="ln" d="M1096,385 L1096,478"/>
+  <text class="l" x="1110" y="438">search</text>
+
+  <!-- stores -->
+  <rect class="box" x="53" y="480" width="390" height="100" rx="12"/>
+  <text class="t" x="248" y="522">Backblaze B2</text>
+  <text class="s" x="248" y="552">raw/ and parsed/ files</text>
+  <rect class="box" x="477" y="480" width="390" height="100" rx="12"/>
+  <text class="t" x="672" y="522">Neon Postgres</text>
+  <text class="s" x="672" y="552">catalog, blocks, chunks, jobs, pg_trgm</text>
+  <rect class="box" x="901" y="480" width="390" height="100" rx="12"/>
+  <text class="t" x="1096" y="522">Qdrant Cloud</text>
+  <text class="s" x="1096" y="552">dense + BM25, payload filters</text>
+
+  <!-- worker to stores -->
+  <path class="ln" d="M248,688 L248,582"/>
+  <text class="l" x="262" y="643">raw in, parsed out</text>
+  <path class="ln" d="M672,688 L672,582"/>
+  <text class="l" x="686" y="643">jobs, status, blocks</text>
+  <path class="ln" d="M1096,688 L1096,582"/>
+  <text class="l" x="1110" y="643">vectors</text>
+
+  <!-- worker -->
+  <rect class="box" x="53" y="690" width="1238" height="120" rx="12"/>
+  <text class="t" x="672" y="732">Render web service deephold-worker-dev</text>
+  <text class="s" x="672" y="762">file metadata, Xberg parse, chunk, embed and index; tagging (Phase 6), tables (Phase 7)</text>
+  <text class="s" x="672" y="790">claims jobs from the Neon jobs table; lease and retries per stage</text>
+
+  <!-- worker to external -->
+  <path class="ln" d="M248,810 L248,903"/>
+  <path class="ln" d="M672,810 L672,903"/>
+  <path class="ln" d="M1096,810 L1096,903"/>
+
+  <rect class="box" x="53" y="905" width="390" height="100" rx="12"/>
+  <text class="t" x="248" y="947">Voyage AI</text>
+  <text class="s" x="248" y="977">embeddings (voyage-4-lite)</text>
+  <rect class="box" x="477" y="905" width="390" height="100" rx="12"/>
+  <text class="t" x="672" y="947">LlamaParse</text>
+  <text class="s" x="672" y="977">scans and unreadable PDFs</text>
+  <rect class="box" x="901" y="905" width="390" height="100" rx="12"/>
+  <text class="t" x="1096" y="947">Groq</text>
+  <text class="s" x="1096" y="977">tagging LLM (Phase 6)</text>
+</svg>

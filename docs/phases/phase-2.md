@@ -1,5 +1,8 @@
 # Phase 2 — MCP server and agent auth, end to end
 
+> The `MCP_*_SUBJECTS` allowlist described here was replaced by the Neon `users` table and private
+> workspaces in D-043 (`phase-5a-users.md`). This report is kept as the Phase 2 record.
+
 **Status:** deployed (dev, `28337eb`) · exit tests 3/3 green · two agent tools signed in · T3 security review done, findings fixed · gate decisions made (D-022–D-024) · gate approved: go (D-025)
 
 ## Goal

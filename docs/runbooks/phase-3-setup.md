@@ -40,7 +40,7 @@ Then open the page, click **Sign in**, and upload one small file. Your WorkOS us
 
 ## 3. Sample documents
 
-20+ mixed, non-confidential files — list in `docs/PROGRESS.md` (Phase 3 checklist).
+20+ mixed, non-confidential files — the kinds needed are listed in `phase-4-setup.md` §2.
 
 ## 4. GitHub: values for the Phase 3 exit test (D-031) — before merging it
 

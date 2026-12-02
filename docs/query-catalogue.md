@@ -14,10 +14,10 @@ tools would an agent call, from which phase, and where are the gaps?
 | Documents | PDF, DOCX, TXT, MD | Policies, contracts, SOPs, reports, offer letters | Yes (P3 upload, P4 parse) |
 | Presentations | PPTX, PDF exports | Board decks, QBRs, pitches, training | Yes |
 | Spreadsheets | XLSX, CSV | Budgets, ledgers, price lists, trackers, vendor lists | Yes (queryable from P7) |
-| Scanned files | Scanned PDF, JPG, PNG | Signed contracts, invoices, receipts | Partly: standalone images not in P3 test set |
-| Email | EML, MSG + attachments | Approvals, vendor threads, decisions | **Gap** |
-| Wiki/web exports | HTML, MD | Confluence or Notion exports, intranet pages | **Partly: HTML not listed** |
-| Meeting records | VTT, SRT, TXT | Meeting notes, call transcripts | **Partly: VTT/SRT not listed** |
+| Scanned files | Scanned PDF, JPG, PNG | Signed contracts, invoices, receipts | Scanned PDFs yes (LlamaParse OCR, P4); standalone images not now (D-023) |
+| Email | EML, MSG + attachments | Approvals, vendor threads, decisions | **Not now** (D-023) |
+| Wiki/web exports | HTML, MD | Confluence or Notion exports, intranet pages | MD yes; HTML not now (D-023) |
+| Meeting records | VTT, SRT, TXT | Meeting notes, call transcripts | TXT yes; VTT/SRT not now (D-023) |
 
 ## Simple query types
 
@@ -48,13 +48,14 @@ tools would an agent call, from which phase, and where are the gaps?
 
 Every query type resolves with the same find/list → search → read pattern.
 
-## Gaps found (proposed plan additions — see `plan.md`)
+## Gaps found (decided at the Phase 2 gate, D-023 — see `plan.md`)
 
 - Email (EML/MSG): split into body + linked attachment files.
 - HTML, VTT/SRT and standalone images: add to parsing and the Phase 3 test set.
 - No numeric range filter in `scope` ("invoices over ₹1 lakh"): add amount ranges / custom fields.
 - No department/owner field: add to the taxonomy.
-- "Who can see this file?" depends on Phase 9 permissions.
+- "Who can see this file?": today only its owner (one private workspace per user, D-043);
+  sharing and per-file permissions are open (D-009).
 
 ## Out of scope for now
 

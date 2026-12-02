@@ -1,8 +1,8 @@
 # Phase 5 setup (user tasks)
 
-Do these **before merging the Phase 5 PR**. The API's `/health/deep` now checks Voyage, so the
-Phase 1 exit test fails until step 1 is done, and the Phase 5 exit test skips (the workflow then
-fails on "no skips") until step 2 is done. Never paste key values into chat.
+Steps 1 and 2 are done (the Phase 5 exit test runs with no skips). Step 3 is open: the Voyage
+no-card rate limit slows indexing and has failed the Phase 1 health check (`voyage: 429`) once. Never
+paste key values into chat.
 
 ## 1. Render — Voyage key on the API
 
@@ -24,7 +24,7 @@ GitHub → repo **Settings** → **Environments** → **dev**:
 | Secret | `QDRANT_API_KEY` | the Qdrant API key (same as on Render) |
 | Secret | `VOYAGE_API_KEY` | the Voyage key (same as on Render) |
 
-## 3. Optional — Voyage rate limit
+## 3. Voyage rate limit (decide now)
 
 Accounts without a payment method are limited to a few requests and about 10K tokens per minute.
 Indexing waits for the limit and search falls back to BM25 when it is hit. If that proves too

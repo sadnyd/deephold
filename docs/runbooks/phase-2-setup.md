@@ -14,5 +14,5 @@ WorkOS **Staging** environment. Nothing here is a secret except where marked.
    tell the agent which tools worked (and paste what `ping` returned — it contains no secrets).
 5. **Who has access.** Superseded by D-043: users live in the Neon `users` table, see
    `docs/runbooks/manage-users.md`. (Was: the `MCP_*_SUBJECTS` allowlist, D-021.)
-6. **Self sign-up:** keep it off until D-043 is deployed and its exit test is green; then turn it
-   on so up to 5 people can join (`docs/runbooks/manage-users.md`).
+6. **Self sign-up:** D-043 is deployed; keep sign-up off until its exit test (`test_phase_5a.py`)
+   is green 3 runs in a row (green once so far), then turn it on so up to 5 people can join (`docs/runbooks/manage-users.md`).

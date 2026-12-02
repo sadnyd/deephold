@@ -1,6 +1,6 @@
 # Phase 1 — Connectivity verification
 
-**Status:** deployed (dev, `8df8bf6`) · exit tests 3/3 green · independent verification + security review done · gate review awaiting approval
+**Status:** deployed (dev, `8df8bf6`) · exit tests 3/3 green · independent verification + security review done · gate approved: go (D-019)
 
 ## Goal
 
