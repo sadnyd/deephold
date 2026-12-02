@@ -1,8 +1,8 @@
 # Changelog
 
-One section per phase. Newest first.
+One section per phase or side track. Newest first.
 
-## Unreleased — multiple users, private workspaces (D-043)
+## 2026-12-02 — multiple users, private workspaces (D-043, PR #16; deployed to dev)
 
 **Added**
 - Neon `users` and `user_events` tables (migration 0006). Each user has a private workspace; the owner (`OWNER_USER_ID`) keeps `default`.
@@ -20,6 +20,25 @@ One section per phase. Newest first.
 
 **Security review (T3, fresh agent):** no high. Fixed: emails masked in the CLI/Actions output (M1); restore could re-queue another workspace's index job (L1); sign-ins refused when `OWNER_USER_ID` is unset, and an owner row outside `default` is logged (L2). Accepted: deploy ordering (L3, runbook step), writers by default with shared quotas (L4, D-043 Q3), 30 s revocation lag across processes (L5), shared query-embedding cache (L6, query vectors only).
 
+## 2026-12-01 — file download (D-042, PR #15; deployed to dev)
+
+**Added**
+- MCP `download_file(doc_id, version?)` and REST `GET /v1/files/{doc_id}/download` (`read` scope): a 10-minute presigned B2 GET link with name, size, type and SHA-256; `Content-Disposition: attachment` and the stored type fixed by the signature.
+- Deleted files, unconfirmed versions and bytes that failed the stage-1 hash check are refused; `verified` is true only once stage 1 checked the bytes and the upload link has expired.
+
+## Phase 5 — 2026-12-01 (chunk, index and search; PRs #13, #14; deployed to dev, gate pending)
+
+**Added**
+- Stage 4 (`workers/stage4.py`): structure-aware chunks (~350 tokens, max 512, never across units) with contextual headers; migration 0005 adds `chunks`, a trigram index on `blocks.text`, an embedding cache and backfilled chunk jobs.
+- Stage 5 (`workers/stage5.py`, `shared/vectors.py`, `shared/embeddings.py`): Voyage `voyage-4-lite` dense + Qdrant BM25 in `{env}_chunks` / `{env}_files`, int8 quantisation, rate limiter, copies reuse vectors, stale points removed.
+- MCP `semantic_search` (hybrid weighted RRF, dense, sparse; per-method scores) and `keyword_search` (bm25 in Qdrant; exact/phrase/regex in Postgres); scope as an in-search filter (D-040).
+- Golden set `evals/golden.json` (20 questions), `evals/run.py` (recall@k per mode), Phase 5 exit test.
+- MCP server instructions describing the search tools and `read`.
+
+**Changed**
+- Pipeline `parsed → chunked → indexed`; reprocess knows the new stages; delete/restore update the index.
+- The API holds `VOYAGE_API_KEY` (query embeddings) and checks it in `/health/deep`; Phase 3/4 exit tests accept later statuses (D-041).
+
 ## Phase 4 — 2026-12-01 (parse and read exact text)
 
 **Added**
@@ -34,7 +53,7 @@ One section per phase. Newest first.
 - Phase 3 exit test accepts statuses past stage 1 (D-037).
 - Job lease 900 s; jobs whose version moved on are skipped.
 
-## Unreleased — hosted web app (D-035)
+## 2026-12-01 — hosted web app (D-035, PRs #8, #9; Vercel setup pending)
 
 **Added**
 - `web/`: static upload + file-browser site for Vercel (AuthKit sign-in as a second CIMD client, fuzzy search, sort, show deleted, paging).

@@ -1,6 +1,6 @@
 # Mid-phase 5a — Multiple users, private workspaces (plan, for approval)
 
-Status: **approved 2026-12-02 (D-043)** with the recommended answers to Q1–Q3. Side track like
+Status: **approved 2026-12-02 (D-043)**, built and deployed to dev (PR #16); exit test green on `main` once (run 46797009409). Recommended answers to Q1–Q3 taken. Side track like
 D-035 / D-042: runs between Phase 5 and Phase 6 and moves part of the parked Phase 9 user-access
 work (D-024) forward. This file is the build spec. Tier of the whole track: **T3**
 (auth + data model + more than one service); pieces are delegated as tagged below.
@@ -12,9 +12,9 @@ work (D-024) forward. This file is the build spec. Tier of the whole track: **T3
 - After that, the owner **adds and removes users by hand** (admin API + a CLI script; no UI yet).
 - Each user sees **only their own files** (private workspace per user).
 
-## 2. Where we are today (why only one user works)
+## 2. Before D-043 (why only one user worked)
 
-| Piece | Today | File |
+| Piece | Before D-043 | File |
 | --- | --- | --- |
 | Who may call | Env allowlist `MCP_READER_SUBJECTS` / `MCP_WRITER_SUBJECTS` in `render.yaml` (D-021); one writer id | `api/mcp_server.py:48` `scopes_for`, `render.yaml:27` |
 | Token check | `WorkOSTokenVerifier.verify_token` — one verifier for `/mcp` and REST | `api/mcp_server.py:91`, `api/uploads_api.py:43` |
@@ -118,8 +118,8 @@ Endpoints on the API, guarded by the existing `INTERNAL_API_TOKEN` (fails closed
 | PATCH | `/internal/users/{user_id}` | `{role}` or `{status: "active"}` (restore a removed user) |
 | DELETE | `/internal/users/{user_id}` | Set `removed` (soft). Files kept; workspace untouched |
 
-- `scripts/users.py` (stdlib + httpx): `list`, `add <user_id> [--reader]`, `approve <user_id>`,
-  `remove <user_id>`, `restore <user_id>`, `role <user_id> reader|writer`. Reads
+- `scripts/users.py` (stdlib + httpx): `list`, `add <user_id> [--reader]` (also approves a waiting
+  user), `remove <user_id>`, `restore <user_id>`, `role <user_id> reader|writer`. Reads
   `DEEPHOLD_API_URL` and `INTERNAL_API_TOKEN` from env; never prints the token.
 - `.github/workflows/manage-users.yml` (`workflow_dispatch`, inputs: action, user_id, role) runs the
   same script with the `dev` environment secret — lets the owner manage users from the GitHub UI
@@ -159,11 +159,11 @@ A hard purge of a workspace is destructive (needs the owner each time) and is pa
 ## 5. Tasks (`‖` = parallel, `→` = after)
 
 1. [x] [USER] Approve this plan and answer Q1–Q3 → D-043 (2026-12-02).
-Status of 2–7 (2026-12-02): built on branch `multi-user`, not deployed. T3 review by a fresh agent: no high; one medium (emails in Actions logs) and two lows fixed — details in CHANGELOG. Per-workspace upload caps parked.
+Status of 2–7 (2026-12-02): built and merged (PR #16), deployed to dev. T3 review by a fresh agent: no high; one medium (emails in Actions logs) and two lows fixed — details in CHANGELOG. Per-workspace upload caps parked.
 
 2. T2 Migration `0006_users` + `shared/users.py` (`UserStore`, admission with advisory lock, audit)
-   + unit tests  ‖  T1 config: `AUTO_ADMIT_LIMIT`, `MAX_USERS`, `ADMIN_SUBJECTS`,
-   `NEW_USER_ROLE` in `shared/config.py` and `render.yaml`.
+   + unit tests  ‖  T1 config: `OWNER_USER_ID`, `AUTO_ADMIT_LIMIT`, `MAX_USERS`,
+   `NEW_USER_ROLE` in `shared/config.py` and `render.yaml` (no `ADMIN_SUBJECTS`, §3.5).
 3. → T3 Verifier: replace env allowlist with `UserStore`; waiting = empty scopes; `ping` reports
    access state; `require_scope` / `bearer_scope` return `Caller`.
 4. → T2 Thread `caller.workspace` through files, upload, download, read, search (required

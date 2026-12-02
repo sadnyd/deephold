@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1344 1040" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#c4c3b8"/>
+    </marker>
+    <style>
+      .box{fill:#fff;stroke:#d3d2c8;stroke-width:2}
+      .hi{fill:#e5eef9;stroke:#2f74d0;stroke-width:3}
+      .t{font-size:22px;font-weight:600;fill:#111;text-anchor:middle}
+      .s{font-size:19px;fill:#555;text-anchor:middle}
+      .l{font-size:19px;fill:#555}
+      .ln{stroke:#c4c3b8;stroke-width:2;fill:none;marker-end:url(#a)}
+    </style>
+  </defs>
+  <rect width="1344" height="1040" fill="#fff"/>
+  <text x="53" y="56" font-size="26" font-weight="600" fill="#111">Uploads return at once while workers enrich files in the background</text>
+
+  <rect class="box" x="53" y="100" width="390" height="100" rx="12"/>
+  <text class="t" x="248" y="142">Users and apps</text>
+  <text class="s" x="248" y="172">web app, REST, MCP upload_file</text>
+  <rect class="box" x="901" y="100" width="390" height="100" rx="12"/>
+  <text class="t" x="1096" y="142">Agent harnesses</text>
+  <text class="s" x="1096" y="172">Claude Code, Codex, Cursor, Copilot</text>
+
+  <path class="ln" d="M248,200 L248,268"/>
+  <path class="ln" d="M1096,200 L1096,268"/>
+
+  <rect class="box" x="53" y="270" width="390" height="100" rx="12"/>
+  <text class="t" x="248" y="312">Upload API</text>
+  <text class="s" x="248" y="342">dedup by SHA-256, returns doc_id</text>
+  <rect class="hi" x="901" y="270" width="390" height="100" rx="12"/>
+  <text class="t" x="1096" y="312">MCP server</text>
+  <text class="s" x="1096" y="342">one workspace per user, OAuth</text>
+
+  <path class="ln" d="M443,320 L672,320 L672,452"/>
+  <text class="l" x="540" y="306">job</text>
+  <path class="ln" d="M248,370 L248,452"/>
+  <text class="l" x="262" y="418">raw bytes</text>
+  <path class="ln" d="M1096,370 L1096,452"/>
+
+  <rect class="box" x="53" y="454" width="390" height="100" rx="12"/>
+  <text class="t" x="248" y="496">Blob store</text>
+  <text class="s" x="248" y="526">raw/ and parsed/ files</text>
+  <rect class="box" x="477" y="454" width="390" height="100" rx="12"/>
+  <text class="t" x="672" y="496">Jobs table</text>
+  <text class="s" x="672" y="526">one job per stage, lease, retries</text>
+  <rect class="box" x="901" y="454" width="390" height="100" rx="12"/>
+  <text class="t" x="1096" y="496">Query service</text>
+  <text class="s" x="1096" y="526">scope filters, weighted RRF fusion</text>
+
+  <path class="ln" d="M248,554 L248,700 L405,700"/>
+  <text class="l" x="262" y="606">reads raw, writes parsed</text>
+  <path class="ln" d="M672,554 L672,636"/>
+
+  <rect class="box" x="407" y="638" width="530" height="128" rx="12"/>
+  <text class="t" x="672" y="680">Ingestion workers</text>
+  <text class="s" x="672" y="710">metadata, parse, tag, chunk, embed</text>
+  <text class="s" x="672" y="738">rules plus internal LLM for tags</text>
+
+  <path class="ln" d="M672,766 L672,806"/>
+  <path class="ln" d="M1096,554 L1096,806"/>
+  <text class="l" x="1110" y="686">scoped search</text>
+
+  <rect class="box" x="53" y="808" width="1238" height="184" rx="12"/>
+  <text x="81" y="846" font-size="22" font-weight="600" fill="#111">Indexes</text>
+  <text class="l" x="198" y="846">all read one catalog, so scope filters work everywhere</text>
+  <rect class="box" x="81" y="864" width="212" height="100" rx="12"/>
+  <text class="t" x="187" y="906">Catalog</text>
+  <text class="s" x="187" y="936">Postgres, trgm</text>
+  <rect class="box" x="323" y="864" width="212" height="100" rx="12"/>
+  <text class="t" x="429" y="906">BM25</text>
+  <text class="s" x="429" y="936">files + chunks</text>
+  <rect class="box" x="565" y="864" width="212" height="100" rx="12"/>
+  <text class="t" x="671" y="906">Dense vectors</text>
+  <text class="s" x="671" y="936">files + chunks</text>
+  <rect class="box" x="807" y="864" width="212" height="100" rx="12"/>
+  <text class="t" x="913" y="906">Tables</text>
+  <text class="s" x="913" y="936">Parquet, DuckDB</text>
+  <rect class="box" x="1049" y="864" width="212" height="100" rx="12"/>
+  <text class="t" x="1155" y="906">Entities</text>
+  <text class="s" x="1155" y="936">links, versions</text>
+</svg>

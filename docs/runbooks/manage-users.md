@@ -9,16 +9,16 @@ them. At most `MAX_USERS` (10) people, you included, have access at once.
 Removing someone takes their access away within about 30 seconds. Their files are kept, untouched;
 restoring them gives the same files back.
 
-## One-time setup after this ships [USER]
+## One-time setup [USER]
 
-1. **Deploy.** Merge the PR; both Render services redeploy. The **worker** runs migration `0006`
-   on start (users tables). Until it has, every sign-in fails (500 on MCP, 503 on REST), yours
-   included. So after the deploy: open `https://deephold-worker-dev.onrender.com/health`, then
-   check `/health/deep` shows alembic revision `0006` before signing in. If the migration failed,
-   the worker log says `alembic upgrade failed`.
+1. **Deploy — done** (PR #16, 2026-12-02). The **worker** runs migration `0006` on start (users
+   tables); until it has, every sign-in fails (500 on MCP, 503 on REST). If sign-in fails, open
+   `https://deephold-worker-dev.onrender.com/health`, then check `/health/deep` shows alembic
+   revision `0006`. If the migration failed, the worker log says `alembic upgrade failed`.
 2. **Sign in yourself first** (any agent, then `ping`). You are `OWNER_USER_ID` in `render.yaml`:
    `ping` should show `"access": "active", "role": "writer"` and your files are all there.
-3. **Open sign-ups in WorkOS** — only after the Phase 5a exit test is green:
+3. **Open sign-ups in WorkOS** — only after the Phase 5a exit test is green 3 runs in a row
+   (green once so far, run 46797009409):
    WorkOS dashboard → staging → Authentication → turn **self sign-up on**. Optional: allow only
    Google/GitHub sign-in, which cuts throwaway email accounts.
 4. **Tell new users** to upload only non-confidential files (free tiers may retain inputs), and
@@ -35,7 +35,7 @@ GitHub → Actions → **manage-users** → Run workflow → pick an action:
 | Action | Needs | Does |
 | --- | --- | --- |
 | `list` | — | Seats used and every user: status (active / waiting / removed), role, last seen, email masked (`al***@example.com`) so it never lands in Actions logs |
-| `add` | `user_id`, role | Give access: a new person, or approve someone waiting |
+| `add` | `user_id`, role | Give access: a new person, or approve someone waiting (there is no separate `approve`) |
 | `restore` | `user_id` | Give a removed person access again (same files) |
 | `role` | `user_id`, role | Switch between `writer` (upload, delete) and `reader` (read and search only) |
 | `remove` | `user_id` | Take access away; files kept |

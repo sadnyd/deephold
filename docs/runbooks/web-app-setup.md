@@ -1,6 +1,7 @@
 # Hosted web app setup (D-035) — user tasks
 
-The upload page now also runs as a static site on **Vercel** (`web/`). Signed-in users can upload and
+The web app is a static site on **Vercel** (`web/`), merged to `main`; this setup is still to do.
+The same page is already live at `https://deephold-api-dev.onrender.com/upload` with no setup. Signed-in users can upload and
 see every stored file (path, version, processing status, size, last update; fuzzy search; deleted
 files on request). It signs in through the same WorkOS AuthKit and users as MCP (D-026, D-043):
 writers can upload and list, readers can list only, each in their own workspace.
@@ -24,10 +25,8 @@ Do the steps in order. Nothing here is a secret.
 5. **Deploy.** Note the production URL (Project → Domains), e.g. `https://deephold.vercel.app`.
    Open `<url>/client-metadata.json`: `client_id` must equal that exact URL.
 
-Production branch: Vercel deploys `main` to production. To try this branch first, deploy it once
-as production from the Vercel dashboard (Deployments → ⋯ → Promote) or set the production branch
-to `web-ui` temporarily. Preview deployments (other URLs) **cannot sign in**: AuthKit only knows the
-production redirect.
+Production branch: Vercel deploys `main` to production. Preview deployments (other URLs) **cannot
+sign in**: AuthKit only knows the production redirect.
 
 ## 2. Tell the API about the site [USER → agent]
 
@@ -60,8 +59,8 @@ reports an unknown redirect URI: WorkOS dashboard → staging environment → **
 
 1. Open the site, **Sign in**, finish AuthKit, land back on the site signed in.
 2. **Stored files** lists what is in the catalog (the first load can take ~1 min while Render wakes).
-3. Upload one small file; it appears at the top of the list with status `uploaded`, then
-   `metadata extracted` after **Refresh**.
+3. Upload one small file; it appears at the top of the list with status `uploaded`, then moves
+   through `metadata extracted`, `parsed` and `chunked` to `indexed` (use **Refresh**).
 
 ## Notes
 
@@ -70,4 +69,4 @@ reports an unknown redirect URI: WorkOS dashboard → staging environment → **
 - The listing is the Neon catalog (the source of truth for what is stored in B2), not a raw bucket
   listing, so half-finished uploads (`pending_upload`) and orphaned objects are not shown as files.
 - `https://deephold-api-dev.onrender.com/upload` serves the same page (same `web/src/` files), so it
-  has the stored-files list too once the API is deployed. It needs no Vercel or CORS setup.
+  has the stored-files list too. It needs no Vercel or CORS setup.

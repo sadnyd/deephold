@@ -4,7 +4,14 @@ Server URL (dev): **`https://deephold-api-dev.onrender.com/mcp`**
 
 Every tool below uses the same flow: add the URL → the tool discovers WorkOS AuthKit from the
 server's OAuth metadata → you sign in in the browser → the tool stores the token. Then call
-**`ping`**; it returns who you are signed in as, your scopes and the server status.
+**`ping`**; it returns who you are signed in as, your access (`active` or `waiting`), role,
+scopes and the server status.
+
+Each person gets a **private workspace**: you see only files you uploaded. Upload only
+non-confidential files — the free tiers behind Deephold may retain inputs.
+
+Tools once connected: `list_files`, `find_files`, `get_file`, `download_file`, `semantic_search`,
+`keyword_search`, `read`, and for writers `upload_file`, `delete_file`, `restore_file`.
 
 > The dev server sleeps after 15 idle minutes. The first request can take up to ~1 minute; if a
 > tool reports a timeout on first connect, retry once.

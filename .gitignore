@@ -221,3 +221,7 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local-only test files (never pushed)
+docs/parser_test_corpus/
+.DS_Store

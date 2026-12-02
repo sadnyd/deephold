@@ -25,25 +25,28 @@ If code and docs disagree, stop and ask. Do not silently "fix" the design.
 
 ## 2. Stack and repo layout
 
-- **Render** (`api/`, free web service from `render.yaml`): FastAPI app serving the Upload API and the MCP server at `/mcp` (official MCP Python SDK, streamable HTTP).
-- **Render worker service** (`workers/`, free web service): ingestion stages 1–5 incl. parsing with Xberg + LlamaParse fallback (D-014), DuckDB `query_table`; woken by the API, claims jobs from Neon (D-015). Scheduled jobs: GitHub Actions `schedule`.
+- **Render** (`api/`, free web service from `render.yaml`): FastAPI app serving the upload/files REST API, the MCP server at `/mcp` (official MCP Python SDK, streamable HTTP), `/upload` and `/internal/*` (users, reprocess).
+- **Render worker service** (`workers/`, free web service): ingestion stages 1, 2, 4, 5 incl. parsing with Xberg + LlamaParse fallback (D-014); stage 3 tagging (Phase 6) and DuckDB `query_table` (Phase 7) will live here too; woken by the API, claims jobs from Neon (D-015). Scheduled jobs: GitHub Actions `schedule`.
+- **Vercel** (`web/`, Hobby): static web app, no framework, no dependencies (D-035).
 - **Backblaze B2**: `raw/` and `parsed/` objects (S3 API via `boto3`; presigned PUT, not POST).
-- **Neon Postgres**: catalog, tags, blocks, jobs; `pg_trgm` for fuzzy/regex/exact.
+- **Neon Postgres**: catalog, units/blocks, chunks, jobs, users; `pg_trgm` for fuzzy/regex/exact.
 - **Qdrant Cloud**: dense (Voyage) + server-side BM25 sparse vectors, payload filters.
-- **WorkOS AuthKit**: OAuth authorization server for MCP.
-- **Voyage AI** (embeddings), **Groq** (tagging LLM), **LlamaParse** (parse fallback for scans and hard layouts).
+- **WorkOS AuthKit**: OAuth authorization server for MCP and the web app; access and workspaces come from the Neon `users` table (D-043).
+- **Voyage AI** (`voyage-4-lite` embeddings), **Groq** (tagging LLM, Phase 6; health check only today), **LlamaParse** (parse fallback for scans and hard layouts).
 
 ```
-api/            FastAPI + MCP server, tool handlers, scope + result contract
-workers/        Render worker service: stages, parsers, taggers, embedders
-shared/         Config, Pydantic models (Locator, Scope, Hit), clients
-tests/          unit/ (no network), exit/ (one file per phase); integration/ from Phase 1
+api/            FastAPI + MCP server, tool handlers, REST, users API
+workers/        Render worker service: stages, parsers, embedders
+shared/         Config, Pydantic models (Locator, Scope, Hit), catalog, search, store clients
+web/            Static web app (Vercel; same page served at /upload)
+tests/          unit/ (no network), exit/ (one file per phase, plus 5a); integration/ when needed
 docs/           design, architecture, plan, query-catalogue, PROGRESS, DECISIONS,
-                phases/ (one report per phase), runbooks/ (user tasks), img/
-.github/        workflows: ci, deploy-api, deploy-workers, exit-tests
+                phases/ (reports + designs), runbooks/ (user tasks), guides/, img/
+.github/        workflows: ci, deploy-api, deploy-workers, exit-tests, manage-users
 .devcontainer/  Codespaces
-migrations/     Alembic — created in Phase 1
-evals/          Golden questions, recall@k, tag accuracy — created in Phase 5
+migrations/     Alembic (worker runs `upgrade head` on start)
+evals/          Golden questions, recall@k
+scripts/        users.py (manage users via /internal/users)
 ```
 
 Dependencies are managed with `uv` (`pyproject.toml` + `uv.lock`). Add a runtime dependency only
@@ -164,11 +167,11 @@ Agents must never create accounts, enter card details, accept terms, or type pas
 
 - **dev** and **prod** are separate: Neon branch `dev` vs `production`; Qdrant collection prefix `dev_` vs `prod_`; B2 prefix `dev/` vs `prod/`; Render services `deephold-api-dev` / `deephold-worker-dev` vs `deephold-api` / `deephold-worker` (prod added later).
 - Agents work against **dev only**. Promotion to prod is a CI job the user triggers.
-- Free tiers (Groq, Gemini-style APIs) may retain or train on inputs depending on the provider. Use only non-confidential sample documents until a paid, no-training tier is in place.
+- Free tiers (Groq, Voyage, LlamaParse) may retain or train on inputs depending on the provider. Use only non-confidential sample documents until a paid, no-training tier is in place.
 
 ## 10. Coding conventions
 
-- Python 3.12, `uv` for dependencies, `ruff` (lint + format), `mypy --strict` on `shared/` and `api/`, `pytest`.
+- Python 3.12, `uv` for dependencies, `ruff` (lint + format), `mypy --strict` on `shared/`, `api/` and `workers/`, `pytest`.
 - Pydantic models in `shared/` are the contract for `Locator`, `Scope`, `Hit`, tool inputs/outputs. Change them only with a migration note.
 - Every pipeline stage is **idempotent** and keyed by `(doc_id, version, stage)`; safe to retry.
 - Every MCP tool: validates input, applies `scope` + permission filters server-side, paginates, enforces a token budget, returns locators.
