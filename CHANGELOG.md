@@ -2,6 +2,15 @@
 
 One section per phase or side track. Newest first.
 
+## 2026-12-02 — selective file-level search with passages (D-045, #19; not deployed)
+
+**Changed**
+- `semantic_search` with `level=file` hides files that match only weakly by meaning (no keyword match and dense score below 0.2) unless `min_score` is given; `note` reports how many were hidden. `min_score=0` shows every file.
+- File-level hits (`semantic_search`, and `keyword_search` in `bm25` mode) take their snippet from the file's best-matching passage instead of the title, and carry that passage's locator in a new `passage` field.
+
+**Added**
+- `VectorStore.best_per_doc` (Qdrant grouped query by `doc_id`). Unit tests for the cutoff and passages; Phase 5 exit check that file hits carry a readable passage and an unrelated query hides weak files.
+
 ## 2026-12-02 — search hits read their whole passage (D-044, #18; not deployed)
 
 **Changed**

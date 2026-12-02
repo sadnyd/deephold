@@ -64,4 +64,5 @@ and can land before the gate. Groups B and C wait for the phases or gate decisio
 - [ ] User approves this split (A now, B/C at the gate)
 - [x] GitHub issues raised for A1–A5 and C (#18–#29, 2026-12-02)
 - [x] A1 (#18) built: block-range locators, D-044 (unit tests green; exit check added, not yet run in CI)
-- [ ] A2–A5 built and the Phase 5 exit test green 3 runs in a row
+- [x] A2 (#19) built: dense floor + best-passage snippets, D-045 (unit tests green; exit check added)
+- [ ] A3–A5 built and the Phase 5 exit test green 3 runs in a row

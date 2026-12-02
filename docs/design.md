@@ -167,7 +167,7 @@ String form `d_812@3/slide:7/b:2#140-388` (doc ids are `d_` + 16 hex in practice
 | `delete_file` | doc_id | Soft delete: hidden from listing and search, versions and bytes kept (write scope only) |
 | `restore_file` | doc_id | Undo a soft delete; refused if a live file now holds the path (write scope only) |
 
-**Result contract:** every hit carries locator, snippet, file metadata (path, tags, period, version, status) and scores; cursor pagination; per-call token budget.
+**Result contract:** every hit carries locator, snippet, file metadata (path, tags, period, version, status) and scores; cursor pagination; per-call token budget. File-level hits also carry `passage`, the locator of the file's best-matching chunk (its snippet comes from there), and hide files that match only weakly by meaning unless `min_score` is set (D-045).
 
 **Metadata tools (agent write-back, Phase 8)**
 

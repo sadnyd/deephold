@@ -109,6 +109,21 @@ def test_hit_locator_reads_the_whole_passage(golden: dict[str, Any]) -> None:
 
 
 @needs_all
+def test_file_level_search_is_selective_and_shows_passages(golden: dict[str, Any]) -> None:
+    """#19 / D-045: file hits carry their best passage; an unrelated query hides weak files."""
+    service: SearchService = golden["service"]
+    reader: ParsedReader = golden["reader"]
+    q = golden["questions"][0]
+    hits = service.semantic(q.question, level="file", top_k=20).hits
+    own = next((h for h in hits if h.doc_id == q.doc_id), None)
+    assert own is not None and own.passage, [h.path for h in hits]
+    assert reader.read(Locator.parse(own.passage), "block", 0, 20000).blocks
+    every = service.semantic("giraffe migration in the Serengeti", level="file", min_score=0)
+    some = service.semantic("giraffe migration in the Serengeti", level="file")
+    assert len(some.hits) < len(every.hits), (len(some.hits), len(every.hits))
+
+
+@needs_all
 def test_keyword_modes_find_exact_ids(golden: dict[str, Any]) -> None:
     service: SearchService = golden["service"]
     q15 = next(q for q in golden["questions"] if q.id == "q15")

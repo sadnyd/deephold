@@ -8,6 +8,7 @@
   deleted point never shows.
 """
 
+import logging
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -32,6 +33,10 @@ CANDIDATES = 50
 MAX_TOP_K = 50
 MAX_OFFSET = 100
 MAX_SCOPE_DOCS = 5000
+# File level, no `min_score` given: a file needs a keyword match or a dense score this high
+# (D-045; from sample queries on dev, unrelated queries topped out at 0.19). Provisional:
+# retune with Phase 9 evals.
+FILE_DENSE_FLOOR = 0.2
 SNIPPET_CHARS = 240
 _FOLDER_GLOB = re.compile(r"^(/(?:[^*?\[\]{}]+/)?)\*\*$")
 
@@ -46,6 +51,15 @@ def chunk_locator(base: str, payload: dict[str, Any]) -> str:
     if payload.get("char_from") is not None and payload.get("char_to") is not None:
         loc += f"#{payload['char_from']}-{payload['char_to']}"
     return loc
+
+
+def _first_term(query: str, text: str) -> str | None:
+    """The first query word (3+ letters) found in `text`, to centre a keyword snippet on."""
+    low = text.lower()
+    for word in re.findall(r"\w{3,}", query.lower()):
+        if word in low:
+            return str(word)
+    return None
 
 
 class Scores(BaseModel):
@@ -65,6 +79,7 @@ class Hit(BaseModel):
     unit: str | None = None
     section: str | None = None
     snippet: str
+    passage: str | None = None  # file level: locator of the best-matching chunk
     scores: Scores | None = None
 
 
@@ -304,6 +319,7 @@ class SearchService:
         name = self.store.chunks if level == "chunk" else self.store.files
         limit = max(CANDIDATES, offset + top_k)
         note = None
+        vector: list[float] | None = None
         dense: list[Scored] = []
         sparse: list[Scored] = []
         if mode in ("dense", "hybrid"):
@@ -329,9 +345,61 @@ class SearchService:
         if min_score is not None:
             field = {"dense": "dense", "sparse": "sparse", "hybrid": "fused"}[mode]
             cands = [c for c in cands if (getattr(c, field) or 0) >= min_score]
+        elif level == "file" and dense:
+            kept = [c for c in cands if c.sparse is not None or (c.dense or 0) >= FILE_DENSE_FLOOR]
+            if len(kept) < len(cands):
+                hidden = (
+                    f"{len(cands) - len(kept)} files matched only weakly by meaning and are "
+                    "hidden; pass min_score=0 to see them"
+                )
+                note = f"{note}; {hidden}" if note else hidden
+            cands = kept
         items = self._vector_hits(cands, level, mode)
+        if level == "file":
+            self._file_passages(items[offset : offset + top_k], query, vector)
         result = SearchResult(query=query, mode=mode, level=level, hits=[], note=note)
         return self._page(items, offset, top_k, token_budget, kind, result)
+
+    def _file_passages(
+        self, page: list[tuple[Hit, int]], query: str, vector: list[float] | None
+    ) -> None:
+        """Give each file hit its best-matching chunk: the snippet comes from that chunk's text
+        and `passage` is its locator. A file found by keywords gets its best BM25 chunk, one
+        found by meaning its best dense chunk (the query vector is reused). Best effort: on
+        failure the title snippet stays."""
+        if self.store is None or not page:
+            return
+        by_query: dict[str, list[Hit]] = {"bm25": [], "dense": []}
+        for hit, _ in page:
+            keyword = vector is None or (hit.scores is not None and hit.scores.sparse is not None)
+            by_query["bm25" if keyword else "dense"].append(hit)
+        for kind, hits in by_query.items():
+            if not hits:
+                continue
+            q: list[float] | str = query if kind == "bm25" or vector is None else vector
+            try:
+                best = self.store.best_per_doc(
+                    self.store.chunks,
+                    q,
+                    ScopeFilter(self.workspace, doc_ids=[h.doc_id for h in hits]),
+                    len(hits),
+                )
+            except Exception as exc:  # the file hits are still right without passages
+                logging.getLogger("shared.search").warning(
+                    "file passages unavailable", extra={"fields": {"error": type(exc).__name__}}
+                )
+                return
+            for hit in hits:
+                found = best.get(hit.doc_id)
+                if found is None or found.payload.get("version") != hit.version:
+                    continue
+                p = found.payload
+                text = str(p.get("text") or "")
+                hit.passage = chunk_locator(f"{hit.doc_id}@{hit.version}", p)
+                hit.section = str(p.get("context_header") or "") or None
+                hit.snippet = snippet(
+                    text, needle=_first_term(query, text) if kind == "bm25" else None
+                )
 
     # --- keyword ---------------------------------------------------------------------------
 
@@ -361,6 +429,8 @@ class SearchService:
             )
             cands = [Candidate(h.id, h.payload, sparse=h.score) for h in hits]
             items = self._vector_hits(cands, level, "sparse")
+            if level == "file":
+                self._file_passages(items[offset : offset + top_k], query, None)
             return self._page(items, offset, top_k, token_budget, kind, result)
         return self._page(
             self._text_hits(query, mode, level, scope, offset + top_k + 1),
