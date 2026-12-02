@@ -2,6 +2,11 @@
 
 One section per phase or side track. Newest first.
 
+## 2026-12-02 — more automatic sign-ins (D-046; not deployed)
+
+**Changed**
+- `AUTO_ADMIT_LIMIT` 5 → 15 and `MAX_USERS` 10 → 20 (`render.yaml`, `shared/config.py` defaults, `.env.example`, docs).
+
 ## 2026-12-02 — selective file-level search with passages (D-045, #19; not deployed)
 
 **Changed**

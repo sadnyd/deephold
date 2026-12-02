@@ -29,9 +29,9 @@ services:
       - key: OWNER_USER_ID
         value: user_01M8R6W7SPCT6F3G2CY4WTYAPZ
       - key: AUTO_ADMIT_LIMIT
-        value: "5"
+        value: "15"
       - key: MAX_USERS
-        value: "10"
+        value: "20"
       # Hosted web app origin (D-035), e.g. https://deephold.vercel.app; empty = no CORS.
       - key: WEB_APP_URL
         value: ""

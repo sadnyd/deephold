@@ -91,7 +91,7 @@ Exit test: hybrid recall@5 ≥ 15/20; single-file scope never leaks other files;
 Moved forward from Phase 9 at the user's request. Spec: `docs/phases/phase-5a-users.md`.
 
 - [x] Neon `users` + `user_events` (migration 0006); replaces the `MCP_*_SUBJECTS` allowlist (D-021).
-- [x] First 5 sign-ins ever auto-admitted as `writer`, then a waitlist; `MAX_USERS` = 10 active.
+- [x] First 15 sign-ins ever auto-admitted as `writer`, then a waitlist; `MAX_USERS` = 20 active (D-046; was 5 / 10).
 - [x] One private workspace per user (owner keeps `default`); every tool and REST route uses the caller's workspace.
 - [x] `/internal/users*` admin endpoints, `scripts/users.py`, `manage-users` workflow.
 - [ ] [USER] Owner signs in first; WorkOS self sign-up on after the exit test is green 3 runs in a row (green once so far).

@@ -38,7 +38,7 @@ Eight managed services plus one hosted parser, each with a permanent free tier o
 - **Upload:** the API (Render) writes a catalog row in Neon and returns a presigned B2 PUT URL; on confirm it writes a job row and wakes the worker. MCP `upload_file` (base64, ≤ 10 MB) writes to B2 itself.
 - **Ingestion:** the Render worker runs stage 1 (file metadata), stage 2 (Xberg parse, LlamaParse for blank or unreadable PDF pages; parsed JSON to B2 `parsed/`, units and blocks to Neon), stage 4 (chunks in Neon) and stage 5 (Voyage dense + Qdrant BM25 into `{env}_chunks` / `{env}_files`). Stage 3 (Groq tagging) arrives in Phase 6.
 - **Query:** agents sign in through AuthKit and call `/mcp` with a bearer token; the server reads Neon (files, blocks, exact/regex search), Qdrant (ranked search), Voyage (query embeddings) and B2 (download links). The web app and REST API use the same tokens.
-- **Users (D-043):** the API resolves each verified sign-in to a Neon `users` row (role, private workspace); up to 5 automatic admissions, then the owner adds users through `/internal/users` (internal token; `scripts/users.py` or the `manage-users` workflow). All users share the free-tier quotas below; `MAX_USERS` (10) caps active users.
+- **Users (D-043):** the API resolves each verified sign-in to a Neon `users` row (role, private workspace); up to 15 automatic admissions (D-046), then the owner adds users through `/internal/users` (internal token; `scripts/users.py` or the `manage-users` workflow). All users share the free-tier quotas below; `MAX_USERS` (20) caps active users.
 
 ## Free tiers in use
 
