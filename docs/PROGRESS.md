@@ -10,6 +10,7 @@ Short, current state only. History lives in git, `CHANGELOG.md` and `docs/phases
 - **Side track D-043 (deployed):** up to 5 auto-admitted users with private workspaces, then manual add/remove (`docs/runbooks/manage-users.md`). Exit test `test_phase_5a.py` green once on `main`. [USER] next: sign in first as owner; turn on WorkOS self sign-up once it is green 3 in a row
 - **Side track D-042 (deployed):** file download — MCP `download_file` + REST `GET /v1/files/{id}/download`; check live
 - **Side track D-035 (merged):** hosted web app on Vercel (`web/`); `/upload` on Render serves the same page. [USER] Vercel project, `WEB_APP_URL` (still empty in `render.yaml`) and B2 CORS (`docs/runbooks/web-app-setup.md`)
+- **Agent feedback (2026-12-02):** 10 tool gaps checked; 5 small fixes proposed before the gate (A1–A5), the rest mapped to Phases 6–9 or a gate decision — `docs/phases/phase-5-agent-feedback.md`. Awaiting approval
 - **Next:** 3 green exit-test runs in a row → fresh-agent verification → Phase 5 report and gate
 
 ## Phase 5 checklist (`‖` = parallel; design `docs/phases/phase-5-design.md`)
